@@ -11,3 +11,13 @@ test('solo resumes prep, keeps pickup separate and skips unconfirmed online paym
  rows[3].status='ready';s=soloQueue(rows);assert.equal(s.current.id,'p3');assert.equal(s.next.id,'p5');assert.equal(s.ready.length,2);
  rows[2].status='preparing';assert.equal(soloQueue([...rows,{...make(6),payment_method:'cash'}]).current.id,'p3');
 });
+
+test('TV mantém ordem de chegada nos prontos, mesmo com preparo invertido e virada da numeração',()=>{
+ const first={...make(1,'ready'),arrival_no:34,ready_at:make(10).created_at,number:34};
+ const second={...make(2,'ready'),arrival_no:35,created_at:first.created_at,ready_at:make(3).created_at,number:1};
+ assert.deepEqual(tvQueue([second,first]).ready.map(r=>r.id),['p1','p2']);
+ const rows=Array.from({length:32},(_,i)=>make(i+1));
+ const page=stablePage(rows,[],false,30),last=stablePage(rows,page,true,30);
+ assert.deepEqual(last,['p31','p32']);assert.deepEqual(stablePage(rows,last,true,30),page);
+ assert.deepEqual(stablePage(rows.slice(1),page,false,30),rows.slice(1,31).map(r=>r.id));
+});

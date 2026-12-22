@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import worker from '../worker/index.js';
-import {keysFor,validSubscription,bindPush,notifyReady,encrypt} from '../worker/order-push.js';
+import {keysFor,validSubscription,bindPush,notifyExchange,notifyReady,encrypt} from '../worker/order-push.js';
 const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
 const schema=read('../sql/d1/ESTRUTURA_BASE.sql')+read('../sql/d1/COMPLEMENTO_WORKER.sql');
 function setup(){
@@ -365,4 +365,81 @@ test('Catálogo • cache de preparação preserva preço e estoque em tempo rea
  assert.equal(p.stock,19);assert.equal(p.price_cents,499);
  assert.ok(count<12,'consultas após a primeira leitura: '+count);
  assert.deepEqual(r.payment_methods,['cash','card']);
+});
+
+async function exchangeCase(){
+ const f=setup(),token=await login(f);
+ f.sql.exec("UPDATE store_settings SET accepting_orders=1;INSERT INTO products(id,name,category,price_cents,stock,active) VALUES('produto-900','Suco','Diversos',300,4,1)");
+ const created=await f.call('create-order',payload());
+ assert.equal(created.status,201,JSON.stringify(created.data));
+ const {id,token:secret}=created.data.order;
+ const get=async()=>(await f.call('admin-orders',undefined,token)).data.orders[0];
+ const line=(await get()).order_items.find(i=>i.product_id==='produto-061');
+ const proposal={id,line_id:line.line_id,product_id:'produto-900',total:4800,name:'Suco',pause:true};
+ const offer=async(data={})=>f.call('admin-exchange',{...proposal,...data},token);
+ const respond=(offer_id,answer='accept',key=secret)=>f.call('answer-exchange',{id,token:key,offer_id,answer});
+ const track=async()=>(await f.call('track',{id,token:secret})).data.order;
+ const stock=id=>f.sql.prepare('SELECT stock FROM products WHERE id=?').get(id).stock;
+ return {f,token,id,secret,get,proposal,offer,respond,track,stock};
+}
+test('Troca com autorização preserva total até o aceite e só movimenta estoque uma vez',async()=>{
+ const {f,token,id,proposal,offer,respond,track,get,stock}=await exchangeCase();
+ assert.equal((await f.call('admin-exchange',proposal)).status,401);
+ f.sql.exec("UPDATE orders SET created_at=datetime('now','-1 day')");
+ const x=await offer();assert.equal(x.status,200,JSON.stringify(x.data));
+ const key=x.data.offer_id;
+ assert.equal((await track()).total_cents,4750);assert.equal(stock('produto-900'),4);
+ assert.equal((await get()).exchange.state,'waiting');
+ assert.equal((await offer()).status,409);
+ assert.equal((await respond(key,'accept',crypto.randomUUID())).status,404);
+ assert.equal((await f.call('admin-order-action',{id,action:'status',value:'ready'},token)).status,409);
+ assert.equal((await respond(key)).status,200);assert.equal((await respond(key)).status,200);
+ assert.equal((await track()).total_cents,4800);assert.equal((await get()).exchange.state,'accepted');
+ assert.equal(stock('produto-061'),10);assert.equal(stock('produto-900'),3);
+ assert.equal((await f.call('admin-cancel',{id},token)).status,200);assert.equal(stock('produto-900'),4);assert.equal(stock('produto-061'),10);
+ assert.equal((await track()).exchange,null);
+});
+test('Recusa exige outra sugestão, invalida resposta antiga e preserva a venda original',async()=>{
+ const {f,token,id,offer,respond,track}=await exchangeCase();
+ const a=(await offer()).data.offer_id;
+ assert.equal((await respond(a,'decline')).status,200);assert.equal((await track()).exchange.state,'declined');
+ assert.equal((await f.call('admin-order-action',{id,action:'paid'},token)).status,409);
+ const b=(await offer()).data.offer_id;assert.ok(b&&b!==a);
+ assert.equal((await respond(a)).status,409);
+ f.sql.exec("UPDATE products SET price_cents=400 WHERE id='produto-900'");
+ assert.equal((await respond(b)).status,409);assert.equal((await track()).total_cents,4750);
+ await f.call('admin-cancel',{id},token);assert.equal((await respond(b)).status,409);
+});
+test('A troca respeita a última unidade, o pagamento e o catálogo público',async()=>{
+ const {f,id,token,stock,offer,respond,track}=await exchangeCase();
+ assert.equal((await offer({product_id:'interno-864'})).status,409);
+ const key=(await offer()).data.offer_id;
+ f.hook(()=>f.sql.exec("UPDATE products SET stock=0 WHERE id='produto-900'"));
+ assert.equal((await respond(key)).status,409);assert.equal((await track()).total_cents,4750);
+ assert.equal(stock('produto-061'),9);assert.equal((await track()).exchange.state,'waiting');
+ const second=await exchangeCase();
+ await second.f.call('admin-order-action',{id:second.id,action:'paid'},second.token);
+ assert.equal((await second.offer()).status,409);
+});
+test('Substituir dose durante preparo devolve gelo e energético e atualiza a maioridade',async()=>{
+ const {f,id,token,get,offer,respond,track}=await exchangeCase();
+ assert.equal((await f.call('admin-order-action',{id,action:'status',value:'preparing'},token)).status,200);
+ const line=(await get()).order_items.find(r=>r.ice_option_id);
+ const x=await offer({line_id:line.line_id,total:550});
+ assert.equal(x.status,200);assert.equal((await respond(x.data.offer_id)).status,200);
+ assert.equal((await track()).total_cents,550);assert.equal((await get()).age_required,false);
+ assert.equal(f.sql.prepare("SELECT SUM(stock) n FROM drink_options WHERE id IN ('ice-1','energy-1')").get().n,10);
+});
+test('Troca envia aviso separado e preserva o aviso de retirada',async()=>{
+ const {f,id,offer,respond}=await exchangeCase(),x=await offer();
+ const {sub}=await testSubscription();
+ await bindPush(f.env.DB,id,sub);
+ let sent=0;
+ const send=async()=>{sent++;return new Response(null,{status:201})};
+ const notify=()=>notifyExchange(f.env.DB,id,x.data.offer_id,'https://test.local',send);
+ assert.equal(await notify(),true);
+ assert.equal(f.sql.prepare('SELECT sent_at FROM order_push WHERE order_id=?').get(id).sent_at,null);
+ await respond(x.data.offer_id);
+ assert.equal(await notify(),false);
+ assert.equal(sent,1);
 });
