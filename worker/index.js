@@ -126,12 +126,20 @@ function dedupePublicProducts(list){
 }
 const coordinate=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
 const defaultPickupAddress='Rua Dourado, 34 - Eldorado, Diadema - SP';
+const readPickupAddressReady=new WeakSet();
 async function readPickupAddress(db){
+ if(!readPickupAddressReady.has(db)){
  await run(db,'CREATE TABLE IF NOT EXISTS pickup_address (id INTEGER PRIMARY KEY CHECK(id=1),address TEXT NOT NULL)');
+ readPickupAddressReady.add(db);
+ }
  const row=await one(db,'SELECT address FROM pickup_address WHERE id=1');return row?.address||defaultPickupAddress;
 }
+const readPickupLocationReady=new WeakSet();
 async function readPickupLocation(db){
+ if(!readPickupLocationReady.has(db)){
  await run(db,'CREATE TABLE IF NOT EXISTS pickup_location (id INTEGER PRIMARY KEY CHECK(id=1),latitude REAL NOT NULL,longitude REAL NOT NULL,radius INTEGER NOT NULL CHECK(radius BETWEEN 25 AND 500),enabled INTEGER NOT NULL CHECK(enabled IN (0,1)))');
+ readPickupLocationReady.add(db);
+ }
  return await one(db,'SELECT latitude,longitude,radius,enabled FROM pickup_location WHERE id=1');
 }
 async function savePickupLocation(db,body){
@@ -174,10 +182,18 @@ async function ensureIncludedVibe(db){
 }
 const standaloneRedBulls=[[1,"Original","https://www.redbull.com/energydrink/v1/resources/storyblok/images/f/287059/870x2200/3695a10545/br_ed_250ml_energy-drink_country_rgb__cold_closed_front_com_25.png/m/168x0"],[2,"Sugarfree","https://www.redbull.com/energydrink/v1/resources/storyblok/images/f/287059/528x1348/8083114670/br_sf_250ml_sugarfree_country_rgb__cold_closed_front_com_full.png/m/168x0"],[3,"Zero","https://www.redbull.com/energydrink/v1/resources/storyblok/images/f/287059/528x1348/a58094ed39/br_zr_250ml_ac_zero_country_rgb_packrq-2750_cold_closed_front_com_full.png/m/168x0"],[4,"Tropical","https://www.redbull.com/energydrink/v1/resources/storyblok/images/f/287059/870x2200/635d955ea9/br_yl_250ml_the-tropical-edition_country_rgb_do238698_cold_closed_front_com_25.png/m/168x0"],[5,"Melancia","https://www.redbull.com/energydrink/v1/resources/storyblok/images/f/287059/870x2200/8c43f3f482/br_wm_250ml_the-melancia-edition_country_rgb_do238714_cold_closed_front_com_25.png/m/168x0"],[6,"Melão","https://www.redbull.com/energydrink/v1/resources/storyblok/images/f/287059/528x1348/63c692f0a6/br_ce_250ml_the-melao-edition_country_rgb_initi8-40_cold_closed_front_com_full-1.png/m/168x0"],[7,"Pêssego","https://www.redbull.com/energydrink/v1/resources/storyblok/images/f/287059/528x1348/6faa6f0f46/br_as_250ml_the-pessego-edition_country_rgb__cold_closed_front_com_full.png/m/168x0"],[8,"Cereja","https://www.redbull.com/energydrink/v1/resources/storyblok/images/f/287059/870x2200/14471adf6c/br_jb_250ml_the-cereja-edition_country_rgb_do243994_cold_closed_front_com_25.png/m/168x0"],[9,"White Sugarfree","https://www.redbull.com/energydrink/v1/resources/storyblok/images/f/287059/870x2200/97bb5a49dc/br_sf-cs_250ml_ac_the-white-edition_country_rgb_packrq-4842_cold_closed_front_com_25.png/m/168x0"],[10,"Nectarina Sugarfree","https://www.redbull.com/energydrink/v1/resources/storyblok/images/f/287059/870x2200/222e943f79/br_sf-wp_250ml_ac_the-nectarina-edition-sugarfree_country_rgb_packrq-5170_cold_closed_front_com_25.png/m/168x0"],[11,"Ice Sugarfree","https://www.redbull.com/energydrink/v1/resources/storyblok/images/f/287059/870x2200/48c7ee3693/br_sf-igb_250ml_ac_the-ice-edition-sugarfree_country_rgb_initi8-188_cold_closed_front_com_25.png/m/168x0"],[12,"Maçã Sugarfree","https://www.redbull.com/energydrink/v1/resources/storyblok/images/f/287059/528x1348/6b32a22fb3/br_sf-fai_250ml_ac_the-maca-edition-sugarfree_country_rgb_packrq-3400_cold_closed_front_com_full.png/m/168x0"],[13,"Amora Sugarfree","https://www.redbull.com/energydrink/v1/resources/storyblok/images/f/287059/528x1348/2d9f981288/new_br_sf-ff_250ml_the-amora-edition-sugarfree_country_rgb_initi8-49_cold_closed_front_com_full.png/m/168x0"],[14,"Pomelo Sugarfree","https://www.redbull.com/energydrink/v1/resources/storyblok/images/f/287059/870x2200/030bc3b020/br_sf-wpg_250ml_the-pomelo-edition-sugarfree_country_rgb_initi8-56_cold_closed_front_com_25.png/m/168x0"]];
 async function ensureStandaloneRedBulls(db){await run(db,'CREATE TABLE IF NOT EXISTS catalog_patches (id TEXT PRIMARY KEY NOT NULL)');const patch='20261126-redbull-avulso-v1';if(await one(db,'SELECT id FROM catalog_patches WHERE id=?',patch))return;await db.batch([...standaloneRedBulls.map(([i,name,url])=>stmt(db,"INSERT OR IGNORE INTO products(id,name,category,description,price_cents,stock,unlimited,active,icon,image_url,age_restricted,sort_order) VALUES (?,?,'Águas e Refrigerantes','Energético avulso em lata de 250 ml. Retirada no portão.',1200,?,0,?,'🥤',?,0,?)",'redbull-'+i,'Red Bull '+name+' (250 ml)',i===1?3:0,i===1?1:0,url,930+i)),stmt(db,"INSERT OR IGNORE INTO drink_options(id,option_group,name,active,stock,unlimited,sort_order) VALUES ('energy-1','energy','Red Bull Original',1,3,0,1)"),stmt(db,"UPDATE drink_options SET active=1,stock=MAX(stock,3) WHERE id='energy-1' AND NOT EXISTS(SELECT 1 FROM catalog_patches WHERE id=?)",patch),stmt(db,'INSERT OR IGNORE INTO catalog_patches(id) VALUES (?)',patch)]);}
-async function catalog(db,admin){await ensureSodaFlavors(db);await ensureColaAndEnergyFlavors(db);await ensureIncludedVibe(db);await ensureStandaloneRedBulls(db);
+// Memoriza apenas inicializações concluídas nesta instância, nunca saldos ou preços.
+const catalogReady=new WeakSet();
+async function prepareCatalog(db){
+ if(catalogReady.has(db))return;
+ await ensureSodaFlavors(db);await ensureColaAndEnergyFlavors(db);await ensureIncludedVibe(db);await ensureStandaloneRedBulls(db);
  await ensureCashArchive(db);
  await applyCatalogPricePatch(db);
  await ensureInternalInventory(db);
+ catalogReady.add(db);
+}
+async function catalog(db,admin){
+ await prepareCatalog(db);
  const [store,products,drink_options,paidSales]=await Promise.all([
  one(db,'SELECT name,accepting_orders,low_stock_threshold FROM store_settings WHERE id=1'),
  many(db,'SELECT id,name,category,description,price_cents,stock,unlimited,active,icon,image_url,age_restricted,sort_order FROM products ORDER BY sort_order,name'),
@@ -190,7 +206,8 @@ async function catalog(db,admin){await ensureSodaFlavors(db);await ensureColaAnd
  const readyIds=new Set(publicProducts.filter(p=>p.active&&p.price_cents>0&&(p.unlimited||p.stock>0)).map(p=>p.id));
  const best_sellers=paidSales.filter(r=>r.quantity>0&&readyIds.has(r.product_id)).slice(0,6).map(r=>r.product_id);
  const location=await readPickupLocation(db);
- return json({store:{...store,location_required:Boolean(location?.enabled),location_optional:true,location_radius:location?.radius??50,...(admin?{pickup_location:location,pickup_address:await readPickupAddress(db)}: {})},products:admin?effectiveProducts:publicProducts,drink_options:admin?drink_options:drink_options.filter(o=>o.active&&(o.unlimited||o.stock>0)),drink_options_ready:true,online_enabled:false,best_sellers});
+ const high_demand=admin?false:(await demandStatus(db)).high_demand;
+ return json({payment_methods:['cash','card'],high_demand,store:{...store,location_required:Boolean(location?.enabled),location_optional:true,location_radius:location?.radius??50,...(admin?{pickup_location:location,pickup_address:await readPickupAddress(db)}: {})},products:admin?effectiveProducts:publicProducts,drink_options:admin?drink_options:drink_options.filter(o=>o.active&&(o.unlimited||o.stock>0)),drink_options_ready:true,online_enabled:false,best_sellers});
 }
 async function ensureOrderCycles(db){await run(db,'CREATE TABLE IF NOT EXISTS cash_order_cycles (cutoff INTEGER NOT NULL UNIQUE CHECK(cutoff>=0),created_at TEXT NOT NULL)');}
 const numberDay=(hour=6,at=Date.now())=>new Date(at-(3+hour)*3600000).toISOString().slice(0,10);
@@ -210,9 +227,7 @@ async function orderResult(db,o){const [display]=await displayOrders(db,[o]);ret
 
 const aggregate=(items,key)=>{const m=new Map();for(const i of items){const k=i[key];if(k)m.set(k,(m.get(k)||0)+i.quantity);}return m;};
 async function createOrder(db,body){
- await ensureSodaFlavors(db);await ensureColaAndEnergyFlavors(db);await ensureIncludedVibe(db);await ensureStandaloneRedBulls(db);await ensureNumberSettings(db);
- await applyCatalogPricePatch(db);
- await ensureInternalInventory(db);
+ await prepareCatalog(db);await ensureNumberSettings(db);
  if(body.honeypot||body.age_confirmed!==true)reject('Confirme ter pelo menos 18 anos.');
  const first=text(body.first_name,60),last=text(body.last_name,80),method=body.payment_method;
  if(first.length<2||last.length<2)reject('Informe nome e sobrenome.');
@@ -297,7 +312,11 @@ async function orderAction(db,body){
  sql="status='delivered',payment_status='paid',paid_at=COALESCE(paid_at,?),age_checked=CASE WHEN age_required=1 AND ?=1 THEN 1 ELSE age_checked END,updated_at=? WHERE id=? AND status='ready' AND payment_method=? AND payment_status IN ('pending','paid') AND (age_required=0 OR age_checked=1 OR ?=1)";
  args=[date,body.age_confirmed===true,date,body.id,body.action==='finishcard'?'card':'cash',body.age_confirmed===true];break;
  case 'status':
- if(body.value==='preparing'){sql="status='preparing',updated_at=? WHERE id=? AND status='received'";args=[date,body.id];}
+ if(body.value==='preparing'){
+  await ensureSolo(db);
+  sql="status='preparing',updated_at=? WHERE id=? AND status='received' AND ((?=0 AND NOT EXISTS(SELECT 1 FROM service_mode WHERE solo=1)) OR ((payment_method IN ('cash','card') OR payment_status='paid') AND NOT EXISTS(SELECT 1 FROM orders AS active WHERE active.status='preparing')))";
+  args=[date,body.id,Number(body.solo===true)];
+ }
  else if(body.value==='ready'){sql="status='ready',ready_at=?,updated_at=? WHERE id=? AND status IN ('received','preparing')";args=[date,date,body.id];}
  else if(body.value==='delivered'){sql="status='delivered',updated_at=? WHERE id=? AND status='ready' AND payment_status='paid' AND (age_required=0 OR age_checked=1) AND (payment_method<>'pix' OR receipt_checked=1)";args=[date,body.id];}
  else reject('Status inválido.');break;
@@ -307,31 +326,66 @@ async function orderAction(db,body){
  if(!order)reject('Ação bloqueada. Confira pagamento, documento e situação do pedido.',409);
  const [display]=await displayOrders(db,[order]);return json({order:display});
 }
+const soloReady=new WeakSet();
+async function ensureSolo(db){
+ if(soloReady.has(db))return;
+ await run(db,'CREATE TABLE IF NOT EXISTS service_mode (id INTEGER PRIMARY KEY CHECK(id=1),solo INTEGER NOT NULL CHECK(solo IN(0,1)))');
+ soloReady.add(db);
+}
 async function orders(db){
- const list=await many(db,"SELECT * FROM orders WHERE status IN ('received','preparing','ready') ORDER BY created_at DESC,order_no DESC LIMIT 250");
+ await ensureSolo(db);
+ const solo=Boolean((await one(db,'SELECT solo FROM service_mode WHERE id=1'))?.solo);
+ const list=await many(db,"SELECT * FROM orders WHERE status IN ('received','preparing','ready') ORDER BY created_at ASC,order_no ASC");
  const demand=await demandStatus(db);
  await ensureCashArchive(db);
  const {start,end}=cashDay();
  const service_metrics=await one(db,"SELECT COUNT(*) AS count,AVG((julianday(ready_at)-julianday(created_at))*86400) AS average_seconds FROM orders o WHERE status IN ('ready','delivered') AND ready_at>=? AND ready_at<? AND julianday(ready_at)>=julianday(created_at) AND NOT EXISTS(SELECT 1 FROM cash_archived_orders a JOIN cash_batches b ON b.id=a.batch_id WHERE a.order_id=o.id AND b.kind='test')",start,end);
- if(!list.length)return json({orders:[],...demand,service_metrics});
+ if(!list.length)return json({solo,orders:[],...demand,service_metrics});
  const ids=JSON.stringify(list.map(o=>o.id));
  const lines=await many(db,'SELECT i.order_id,i.product_id,i.product_name,i.quantity,i.unit_price_cents,i.ice_option_id,i.energy_option_id,p.category,p.image_url FROM order_items i LEFT JOIN products p ON p.id=i.product_id WHERE i.order_id IN (SELECT value FROM json_each(?)) ORDER BY i.id',ids);
  const groups=new Map();for(const i of lines){if(!groups.has(i.order_id))groups.set(i.order_id,[]);groups.get(i.order_id).push(i);}
- const same=duplicateNames(list);return json({orders:(await displayOrders(db,list)).map(({public_token,...o})=>({...o,duplicate_name:same.has(pickupNameKey(o)),order_items:groups.get(o.id)||[]})),...demand,service_metrics});
+ const same=duplicateNames(list);return json({solo,orders:(await displayOrders(db,list)).map(({public_token,...o})=>({...o,duplicate_name:same.has(pickupNameKey(o)),order_items:groups.get(o.id)||[]})),...demand,service_metrics});
 }
+const ensureCashArchiveReady=new WeakSet();
 async function ensureCashArchive(db){
+ if(!ensureCashArchiveReady.has(db)){
  await run(db,"CREATE TABLE IF NOT EXISTS cash_batches (id TEXT PRIMARY KEY,kind TEXT NOT NULL CHECK(kind IN ('closed','test')),created_at TEXT NOT NULL)");
  await run(db,"CREATE TABLE IF NOT EXISTS cash_archived_orders (order_id TEXT PRIMARY KEY REFERENCES orders(id),batch_id TEXT NOT NULL REFERENCES cash_batches(id))");
  await run(db,'CREATE INDEX IF NOT EXISTS idx_cash_archive_batch ON cash_archived_orders(batch_id)');
+ ensureCashArchiveReady.add(db);
+ }
+
 }
-const cashDay=()=>{const day=new Date(Date.now()-3*3600000).toISOString().slice(0,10),start=day+'T03:00:00.000Z';return {day,start,end:new Date(Date.parse(start)+86400000).toISOString()};};
+const localDay=ms=>new Date(ms-3*3600000).toISOString().slice(0,10);
+function cashDay(selected){
+ const today=localDay(Date.now()),day=selected??today;
+ if(typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day)||day>today)reject('Data do caixa inválida.');
+ const start=day+'T03:00:00.000Z',ms=Date.parse(start);
+ if(!Number.isFinite(ms)||localDay(ms)!==day)reject('Confira a data do caixa.');
+ return {day,start,end:new Date(ms+86400000).toISOString(),today};
+}
 const activeCashFilter="payment_status='paid' AND paid_at>=? AND paid_at<? AND NOT EXISTS(SELECT 1 FROM cash_archived_orders a WHERE a.order_id=orders.id)";
 async function archiveCash(db,body){
  await ensureCashArchive(db);
  const kind=body.kind;
  if(!['closed','test'].includes(kind)||body.confirmation!==(kind==='test'?'TESTE':'FECHAR'))reject('Confirme a operação.');
+ // Fechamento completo sem transportar uma lista de IDs no celular.
+ if(kind==='closed'&&body.snapshot){
+  const {start,end}=cashDay(body.day);
+  const {count,total,last}=body.snapshot;
+  if(!body.day||!int(count,1,1e8)||!Number.isSafeInteger(total)||!Number.isSafeInteger(last))reject('Atualize o caixa.');
+  const id=crypto.randomUUID();
+  const guard='SELECT COUNT(*)=? AND SUM(total_cents)=? AND MAX(order_no)=? FROM orders WHERE '+activeCashFilter;
+  try{
+   await db.batch([
+    stmt(db,"INSERT INTO cash_batches(id,kind,created_at) VALUES(?,CASE WHEN ("+guard+") THEN 'closed' ELSE NULL END,?)",id,count,total,last,start,end,now()),
+    stmt(db,'INSERT INTO cash_archived_orders(order_id,batch_id) SELECT id,? FROM orders WHERE '+activeCashFilter,id,start,end)
+   ]);
+  }catch{reject('Movimento alterado. Atualize antes de fechar.',409);}
+  return json({ok:true,batch_id:id,count});
+ }
  if(!Array.isArray(body.ids)||!body.ids.length||body.ids.length>500||!body.ids.every(uuid)||new Set(body.ids).size!==body.ids.length)reject('Selecione pedidos válidos do movimento atual.');
- const {start,end}=cashDay(),ids=JSON.stringify(body.ids);
+ const {start,end}=cashDay(body.day),ids=JSON.stringify(body.ids);
  const filter=activeCashFilter+" AND id IN (SELECT value FROM json_each(?))"+(kind==='test'?" AND status='delivered' AND payment_method='cash'":"");
  const eligible=await one(db,'SELECT COUNT(*) AS n FROM orders WHERE '+filter,start,end,ids);
  if(eligible.n!==body.ids.length)reject('O movimento mudou ou há pedidos não elegíveis. Atualize o caixa.',409);
@@ -345,6 +399,7 @@ async function archiveCash(db,body){
  return json({ok:true,batch_id:id,count:body.ids.length});
 }
 async function resetCash(db,body){
+ if(body.day!==undefined&&body.day!==cashDay().day)reject('Atualize o caixa de hoje antes de zerar.',409);
  if(body.confirmation!=='ZERAR'||!int(body.paid_count,0,100000000)||!int(body.active_count,0,100000000))reject('Confirme os valores exibidos antes de zerar.');
  await ensureCashArchive(db);await ensureOrderCycles(db);
  const {start,end}=cashDay(),date=now(),id=crypto.randomUUID();
@@ -369,10 +424,14 @@ async function cashArchive(db,body){
  await ensureCashArchive(db);
  const batch=await one(db,'SELECT * FROM cash_batches WHERE id=?',body.id);if(!batch)missing();
  const transactions=await many(db,'SELECT o.id,o.order_no,o.first_name,o.last_name,o.payment_method,o.total_cents,o.paid_at FROM orders o JOIN cash_archived_orders a ON a.order_id=o.id WHERE a.batch_id=? ORDER BY o.paid_at DESC',batch.id);
- return json({batch,transactions:await displayOrders(db,transactions),day:batch.created_at.slice(0,10),paid_count:transactions.length});
+ return json({batch,transactions:await displayOrders(db,transactions),day:localDay(Date.parse(transactions[0]?.paid_at||batch.created_at)),paid_count:transactions.length});
 }
+const readDemandReady=new WeakSet();
 async function readDemand(db){
+ if(!readDemandReady.has(db)){
  await run(db,'CREATE TABLE IF NOT EXISTS tv_demand (id INTEGER PRIMARY KEY CHECK(id=1),enabled INTEGER NOT NULL CHECK(enabled IN (0,1)))');
+ readDemandReady.add(db);
+ }
  return Boolean((await one(db,'SELECT enabled FROM tv_demand WHERE id=1'))?.enabled);
 }
 async function demandStatus(db){
@@ -386,21 +445,24 @@ async function saveDemand(db,body){
  await run(db,'INSERT INTO tv_demand(id,enabled) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled',body.enabled);
  return json(await demandStatus(db));
 }
-async function cashReport(db){
+async function cashReport(db,selected){
  await ensureCashArchive(db);
- const {day,start,end}=cashDay();
+ const {day,start,end,today}=cashDay(selected);
+ const openDays=await many(db,"SELECT DISTINCT date(paid_at,'-3 hours') AS day FROM orders WHERE payment_status='paid' AND paid_at IS NOT NULL AND NOT EXISTS(SELECT 1 FROM cash_archived_orders a WHERE a.order_id=orders.id) ORDER BY day DESC");
  const filter=activeCashFilter;
  const [methods,items,transactions,pending,active,store]=await Promise.all([
  many(db,'SELECT payment_method,COUNT(*) AS qty,SUM(total_cents) AS total FROM orders WHERE '+filter+' GROUP BY payment_method',start,end),
  many(db,'SELECT i.product_name AS name,SUM(i.quantity) AS quantity,SUM(i.quantity*i.unit_price_cents) AS total_cents FROM orders o JOIN order_items i ON i.order_id=o.id WHERE o.payment_status=\'paid\' AND o.paid_at>=? AND o.paid_at<? AND NOT EXISTS(SELECT 1 FROM cash_archived_orders a WHERE a.order_id=o.id) GROUP BY i.product_name ORDER BY quantity DESC',start,end),
- many(db,'SELECT id,order_no,first_name,last_name,payment_method,total_cents,paid_at,status FROM orders WHERE '+filter+' ORDER BY paid_at DESC LIMIT 500',start,end),
+ many(db,'SELECT id,order_no,first_name,last_name,payment_method,total_cents,paid_at,status FROM orders WHERE '+filter+' ORDER BY paid_at DESC,order_no DESC',start,end),
  one(db,"SELECT COUNT(*) AS qty FROM orders WHERE payment_status='pending' AND status<>'cancelled' AND created_at>=? AND created_at<?",start,end),
  one(db,"SELECT COUNT(*) AS qty,COALESCE(SUM(CASE WHEN payment_status='paid' THEN 1 ELSE 0 END),0) AS paid FROM orders WHERE status IN ('received','preparing','ready')"),
  one(db,'SELECT accepting_orders FROM store_settings WHERE id=1')
  ]);
  const totals={cash:0,card:0,pix:0,apple:0,google:0};let paid_count=0,total_cents=0;for(const m of methods){totals[m.payment_method]=m.total;paid_count+=m.qty;total_cents+=m.total;}
  const archives=await many(db,'SELECT b.id,b.kind,b.created_at,COUNT(*) AS qty,SUM(o.total_cents) AS total_cents FROM cash_batches b JOIN cash_archived_orders a ON a.batch_id=b.id JOIN orders o ON o.id=a.order_id GROUP BY b.id,b.kind,b.created_at ORDER BY b.created_at DESC,b.id DESC LIMIT 100');
- return json({day,paid_count,pending_count:pending.qty,total_cents,item_count:items.reduce((n,i)=>n+i.quantity,0),by_method:totals,products:items,transactions:await displayOrders(db,transactions),archives,truncated:paid_count>500,active_count:active.qty,paid_active_count:active.paid,accepting_orders:Boolean(store?.accepting_orders)});
+ const snapshot={count:transactions.length,total:transactions.reduce((v,o)=>v+o.total_cents,0),last:transactions.reduce((v,o)=>Math.max(v,o.order_no),0)};
+ if(snapshot.count!==paid_count||snapshot.total!==total_cents)reject('Caixa em atualização. Tente novamente.',409);
+ return json({today,open_days:openDays.map(r=>r.day),snapshot,day,paid_count,pending_count:pending.qty,total_cents,item_count:items.reduce((n,i)=>n+i.quantity,0),by_method:totals,products:items,transactions:await displayOrders(db,transactions),archives,truncated:false,active_count:active.qty,paid_active_count:active.paid,accepting_orders:Boolean(store?.accepting_orders)});
 }
 async function patchRow(db,table,id,patch){
  const fields=Object.keys(patch);if(!fields.length)reject('Nenhuma alteração informada.');
@@ -428,6 +490,15 @@ async function productsAdmin(db,body,method){
  }
  if(!idOk(body.id))reject('Produto inválido.');
  const old=await one(db,'SELECT name,category FROM products WHERE id=?',body.id);if(!old)missing();if(standaloneEnergyId(body.id)&&p.unlimited===true)reject('Red Bull avulso utiliza estoque físico compartilhado.',409);
+ if(body.stock_change!==undefined){
+  const {before,after}=body.stock_change||{};
+  if(!int(before,0,MAX_STOCK)||!int(after,0,MAX_STOCK))reject('Quantidade inválida.');
+  p.stock=after;
+  const fields=Object.keys(p);
+  const product=await one(db,'UPDATE products SET '+fields.map(k=>k+'=?').join(',')+' WHERE id=? AND stock=? RETURNING *',...Object.values(p),body.id,before);
+  if(!product)reject('O estoque mudou durante a edição. Reabra o produto para conferir o saldo.',409);
+  return json({product});
+ }
  return json({product:await patchRow(db,'products',body.id,p)});
 }
 async function photo(db,body){
@@ -556,12 +627,12 @@ async function handler(request,env,ctx){
  }
  if(route==='track'&&method==='POST'){
  if(!uuid(body.id)||!uuid(body.token))reject('Acompanhamento inválido.');
- const order=await one(db,'SELECT id,order_no,first_name,last_name,status,payment_status,total_cents,payment_method,created_at,updated_at,ready_at FROM orders WHERE id=? AND public_token=?',body.id,body.token);if(!order)missing();let reviewed=false;if(order.status==='delivered'){await ensureReviews(db);reviewed=Boolean(await one(db,'SELECT id FROM store_reviews WHERE order_id=?',order.id));}if(order.status==='ready'){const task=notifyReady(db,order.id,url.origin).catch(()=>false);if(ctx?.waitUntil)ctx.waitUntil(task);else await task;}const [display]=await displayOrders(db,[order]);const repeat_items=order.status==='delivered'?await many(db,"SELECT product_id AS id,quantity,ice_option_id AS ice_id,energy_option_id AS energy_id,CASE WHEN product_name LIKE '% | Com álcool' THEN 'com' WHEN product_name LIKE '% | Sem álcool' THEN 'sem' ELSE NULL END AS shake_alcohol FROM order_items WHERE order_id=? ORDER BY id",order.id):[];return json({order:{...display,reviewed,repeat_items}});
+ const order=await one(db,'SELECT id,order_no,first_name,last_name,status,payment_status,total_cents,payment_method,created_at,updated_at,ready_at FROM orders WHERE id=? AND public_token=?',body.id,body.token);if(!order)missing();let reviewed=false;if(order.status==='delivered'){await ensureReviews(db);reviewed=Boolean(await one(db,'SELECT id FROM store_reviews WHERE order_id=?',order.id));}if(order.status==='ready'){const task=notifyReady(db,order.id,url.origin).catch(()=>false);if(ctx?.waitUntil)ctx.waitUntil(task);else await task;}const [display]=await displayOrders(db,[order]);const repeat_items=order.status==='delivered'?await many(db,"SELECT product_id AS id,quantity,ice_option_id AS ice_id,energy_option_id AS energy_id,CASE WHEN product_name LIKE '% | Com álcool' THEN 'com' WHEN product_name LIKE '% | Sem álcool' THEN 'sem' ELSE NULL END AS shake_alcohol FROM order_items WHERE order_id=? ORDER BY id",order.id):[];return json({high_demand:['received','preparing'].includes(order.status)?(await demandStatus(db)).high_demand:false,order:{...display,reviewed,repeat_items}});
  }
  if(route==='tv'&&method==='GET'){
  if(!env.TV_PASSCODE||env.TV_PASSCODE.length<12)reject('Configure TV_PASSCODE.',503);
  if(!await equal(request.headers.get('X-TV-Code'),env.TV_PASSCODE)){await rate(db,request,'tv',10,300);reject('Código da TV incorreto.',403);}
- const orders=await many(db,"SELECT id,order_no AS number,first_name,last_name,status,voice,ready_at,created_at FROM orders WHERE status IN ('received','preparing','ready') ORDER BY created_at ASC,order_no ASC LIMIT 250");
+ const orders=await many(db,"SELECT id,order_no AS number,first_name,last_name,status,voice,ready_at,created_at FROM orders WHERE status IN ('received','preparing','ready') ORDER BY created_at ASC,order_no ASC");
  const outOfSequence=await one(db,"SELECT EXISTS(SELECT 1 FROM orders newer WHERE newer.status IN ('ready','delivered') AND newer.order_no>(SELECT MIN(order_no) FROM orders WHERE status IN ('received','preparing'))) AS active");
  return json({orders:(await displayOrders(db,orders,'number')).map(o=>({...o,public_name:o.first_name+' '+o.last_name})),out_of_sequence:Boolean(outOfSequence?.active),...await demandStatus(db)});
  }
@@ -570,10 +641,16 @@ async function handler(request,env,ctx){
  if(route==='admin-order-number'&&method==='GET')return numberSettings(db);
  if(route==='admin-order-number'&&method==='POST')return numberSettings(db,body);
  if(route==='admin-orders'&&method==='GET')return orders(db);
- if(route==='admin-cash'&&method==='GET')return cashReport(db);
+ if(route==='admin-cash'&&method==='GET')return cashReport(db,url.searchParams.get('day'));
  if(route==='admin-cash-archive'&&method==='POST')return archiveCash(db,body);
  if(route==='admin-cash-reset'&&method==='POST')return resetCash(db,body);
  if(route==='admin-cash-report'&&method==='POST')return cashArchive(db,body);
+ if(route==='admin-solo'&&method==='PATCH'){
+  if(typeof body.enabled!=='boolean')reject('Modo inválido.');
+  await ensureSolo(db);
+  await run(db,'INSERT INTO service_mode (id,solo) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET solo=excluded.solo',body.enabled);
+  return json({solo:body.enabled});
+ }
  if(route==='admin-demand'&&method==='PATCH')return saveDemand(db,body);
  if(route==='admin-products'&&['POST','PATCH'].includes(method)){await applyCatalogPricePatch(db);await ensureInternalInventory(db);return productsAdmin(db,body,method);}
  if(route==='admin-photo'&&method==='POST')return photo(db,body);
@@ -581,10 +658,21 @@ async function handler(request,env,ctx){
  if(!idOk(body.id))reject('Sabor inválido.');if(body.id==='energy-99'){await ensureIncludedVibe(db);if(body.stock!==undefined)reject('Vibe não possui controle individual de estoque.',409);}const p={};
  if(body.active!==undefined){if(typeof body.active!=='boolean')reject('Status inválido.');p.active=body.active;}
  if(body.stock!==undefined){if(!int(body.stock,0,MAX_STOCK))reject('Estoque inválido.');p.stock=body.stock;}
+ if(p.stock!==undefined&&body.expected_stock!==undefined){
+  const row=await one(db,'UPDATE drink_options SET stock=? WHERE id=? AND stock=? RETURNING *',p.stock,body.id,body.expected_stock);
+  if(!row)reject('Saldo do sabor alterado. Confira a quantidade atual.',409);
+  return json({option:row});
+ }
  return json({option:await patchRow(db,'drink_options',body.id,p)});
  }
  if(route==='admin-stock'&&method==='POST'){
  if(!idOk(body.id)||!['set','add'].includes(body.mode)||!int(body.quantity,0,MAX_STOCK))reject('Estoque inválido.');
+ if(body.mode==='set'&&body.expected_stock!==undefined){
+  if(!int(body.expected_stock,0,MAX_STOCK))reject('Quantidade anterior inválida.');
+  const row=await one(db,'UPDATE products SET stock=? WHERE id=? AND stock=? RETURNING *',body.quantity,body.id,body.expected_stock);
+  if(!row)reject('Estoque alterado em outro atendimento. Confira o saldo atual.',409);
+  return json({product:row});
+ }
  const product=await one(db,'UPDATE products SET stock='+ (body.mode==='add'?'stock+?':'?')+' WHERE id=? AND '+(body.mode==='add'?'stock+?<=1000000':'1=1')+' RETURNING *',...([body.quantity,body.id,...(body.mode==='add'?[body.quantity]:[])]));if(!product)reject('Produto inexistente ou limite de estoque.',409);return json({product});
  }
  if(route==='admin-location'&&method==='PATCH')return savePickupLocation(db,body);
