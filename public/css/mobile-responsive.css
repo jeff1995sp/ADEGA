@@ -286,3 +286,96 @@ body:has(.modal-backdrop.open),body:has(#shareDialog[open]){overflow:hidden}
 }
 
 .catalog-body #modeBanner[hidden]{display:none!important}
+
+.catalog-body a.jeff-author{display:flex;align-items:center;justify-content:center;gap:5px 12px;flex-wrap:wrap;width:fit-content;max-width:calc(100% - 16px);margin:4px auto;min-height:44px;padding:5px 9px;line-height:1.35;color:#ddd2db;font-size:clamp(12px,3.2vw,14px);text-decoration:none;border-radius:10px;text-align:center}
+.jeff-author strong{color:#fff}.jeff-author b{font-weight:750;color:#ff98bc}
+.jeff-author:hover b{text-decoration:underline}.jeff-author:focus-visible{outline:2px solid #ff98bc;outline-offset:1px}
+.catalog-body #shareDialog .jeff-author{margin:5px auto 0;gap:2px 9px;padding:4px;max-width:100%}
+/* Gestão de catálogo */
+body.admin-body{background:radial-gradient(ellipse at top right,#26151e,transparent 50%),#0e1015!important;color:#f6f5f8}
+.admin-body #appScreen{--surface:#191c24;--edge:#323643;--brand:#fa3859}
+.admin-body #appScreen .sidebar{background:#12141b!important;border-color:#2a2e39!important}
+.admin-body #appScreen .sidebar .side-link{color:#cdd0dc!important;background:#191c25!important;border:1px solid #282c38!important;border-radius:12px!important}
+.admin-body #appScreen .sidebar .side-link.active{color:white!important;border-color:#9c344a!important;background:linear-gradient(110deg,#641931,#371d30)!important;box-shadow:inset 3px 0 #ff5274!important}
+.admin-body #appScreen .sidebar .side-link:hover{border-color:#fa7389!important}
+.admin-body #appScreen .panel,.admin-body #appScreen .admin-guide{background:#181b22!important;border-color:#303441!important;border-radius:18px!important;box-shadow:none}
+.admin-body #appScreen input:not([type=checkbox]),.admin-body #appScreen select,.admin-body #appScreen textarea{background:#10131b!important;border:1px solid #383d4a!important;color:#fff!important;border-radius:11px}
+.admin-body #appScreen :focus-visible,#editModal :focus-visible{outline:2px solid #ff91a7!important;outline-offset:2px}
+#quickCreate,#newProduct,#editModal #saveItem{background:linear-gradient(120deg,#ec204e,#bf1738)!important;color:white!important;min-height:46px;border:1px solid #fc5976;border-radius:12px;box-shadow:0 4px 18px #ae133427;font-weight:750}
+#quickCreate{width:100%;grid-column:1/-1;margin-bottom:10px}
+#tab-inventory{display:flex;flex-direction:column;gap:12px}
+#tab-inventory.hidden{display:none!important}
+#tab-inventory>.admin-guide{order:2}
+.studio .panel-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:16px}
+.studio-actions{display:flex;gap:8px;flex-wrap:wrap}
+#studioStats:not([hidden]){display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 0}
+#studioStats button{border:1px solid #363944;border-radius:13px;background:#20232e;color:#dadde6;padding:12px;font-size:13px;text-align:left;cursor:pointer}
+#studioStats button[aria-pressed=true]{background:#382030;border-color:#dc486b}
+#studioStats b{display:block;font-size:1.5rem;margin-bottom:4px;color:#fff}
+#studioStats button:nth-child(2) b{color:#81caff}
+#studioStats button:nth-child(3) b{color:#ff8a9d}
+#studioStats button:nth-child(4) b{color:#ffcd86}
+#categoryPicker{display:none}
+#inventoryFilters{display:flex;gap:7px;flex-wrap:wrap}
+#inventoryFilters .tab{padding:8px 12px;border-radius:30px}
+#inventorySearchTools:not(.hidden){display:grid;grid-template-columns:1fr minmax(170px,30%) auto;align-items:center;gap:8px;margin:12px 0}
+#inventoryList .inventory-group{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:12px;background:none;border:0;align-items:start;overflow:visible}
+#inventoryList .inventory-group-heading{grid-column:1/-1;background:none;border-bottom:1px solid #3c4150;padding:14px 0 10px}
+#inventoryList .inventory-group-heading h3{color:#fff}
+#inventoryList .inventory-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:14px;border-radius:16px;background:linear-gradient(135deg,#232631,#1c1f28);border:1px solid #373b48;min-width:0}
+#inventoryList .inventory-product-info{grid-column:1/-1;overflow-wrap:anywhere;font-size:16px}
+#inventoryList .inventory-thumb{width:74px;height:80px;object-fit:contain;background:#10131a;border-radius:12px;border-color:#ffffff14}
+#inventoryList .studio-tools,#inventoryList .studio-quick{grid-column:1/-1}
+.studio-tools{display:flex;gap:6px;flex-wrap:wrap}
+#inventoryList .studio-tools .btn{font-size:12px;min-height:42px;flex:1 1 75px;white-space:normal;padding:7px 5px;border-radius:10px}
+.studio-quick summary,#productExtra summary{color:#d4d9ec;font-size:14px;padding:12px 0;cursor:pointer;border-top:1px solid #ffffff18}
+#inventoryList .controls{display:flex;gap:6px;flex-wrap:wrap}
+#inventoryList .price-inline{width:100%;gap:6px;flex-wrap:wrap}
+#inventoryList .controls .btn{min-height:40px}
+#editModal .modal{width:min(590px,100%)!important;max-height:92dvh;background:#171a22!important;border:1px solid #3e424e!important;border-radius:20px;padding:0 20px!important;overflow:auto}
+#editModal .modal-head,.studio-save{position:sticky;z-index:2;background:#171a22;align-items:center;padding:12px 0;margin:0}
+#editModal .modal-head{top:0;border-bottom:1px solid #2c303c}
+.studio-save{bottom:0;border-top:1px solid #313440;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+#editForm input[hidden],#editForm button[hidden]{display:none!important}
+#editForm .grid-2{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;gap:10px}
+#editForm .form-field{margin:0 0 11px;min-width:0}
+#editForm label{color:#e1e5ee;font-size:14px}
+#editForm input:not([type=checkbox]),#editForm select,#editForm textarea{width:100%;min-width:0;min-height:44px;background:#10131a!important;color:white;border-radius:11px;border:1px solid #393e4c;padding:10px;font-size:16px}
+#editForm input:disabled{opacity:.5}
+.studio-upload{display:grid;grid-template-columns:108px minmax(0,1fr);align-items:center;gap:14px;margin:14px 0;background:#212531;border:1px solid #383e4d;border-radius:16px;padding:12px;overflow-wrap:anywhere}
+#editPhotoPreview{border-radius:12px;width:100%;height:120px;object-fit:contain;background:#0f1219}
+#studioPrice{font-size:14px;color:#85e3bd;margin-top:4px}
+.pickers{display:flex;gap:6px;margin:8px 0;flex-wrap:wrap}
+.pickers button,#discardFile{color:white;background:#343947;font-weight:700;font-size:13px;border-radius:10px;border:1px solid #494e61;min-height:44px;padding:6px 10px;cursor:pointer}
+.pickers #pickGallery{background:#582238;border-color:#c74866}
+#discardFile{background:none;border:none;color:#ffaabd;padding:0}
+.studio-switches label{min-height:36px;font-size:14px!important;cursor:pointer}
+.studio-switches input{flex:none;accent-color:#e53055;width:20px!important;height:20px!important}
+#productError{color:#ff9eaf;font-weight:600;scroll-margin-bottom:90px}
+#editModal #saveItem{width:100%}
+body:has(#editModal.open){overflow:hidden}
+@media(max-width:900px){
+ #categoryPicker{display:block;width:100%;height:44px}
+ #inventoryFilters{display:none!important}
+ #inventorySearchTools:not(.hidden){grid-template-columns:minmax(0,1fr)}
+ #inventorySearchTools input,#inventorySearchTools select{min-width:0;width:100%}
+ #quickCreate{display:none}
+ .admin-body #appScreen .sidebar .side-link{min-height:44px!important;font-size:12px!important}
+ #tab-inventory>.studio{padding:12px!important}
+ #studioStats:not([hidden]){gap:4px}
+ #studioStats button{text-align:center;padding:9px 1px;font-size:clamp(10px,2.8vw,13px);letter-spacing:-.2px;border-radius:10px}
+ #studioStats b{font-size:19px}
+ .studio-actions{width:100%;flex-wrap:nowrap}
+ .studio-actions .btn{flex:1;white-space:normal;font-size:13px;padding:6px!important}
+ #inventoryList .inventory-row{padding:10px}
+ #editModal .modal{padding:0 12px!important}
+ .studio-upload{grid-template-columns:24% minmax(0,1fr);padding:8px;gap:10px}
+ .pickers button{font-size:12px;padding:5px 7px}
+ #editPhotoPreview{height:92px}
+}
+/* Ajustes do editor */
+#editModal #editTitle{font-family:inherit;letter-spacing:-.02em}
+#editModal #closeEdit{min-width:44px;min-height:44px}
+#editForm .studio-upload{scroll-margin:74px}
+#editModal .modal{scroll-padding:72px 0 84px}
+@media(min-width:901px){#appScreen .sidebar{max-height:100dvh;overflow-y:auto}}
