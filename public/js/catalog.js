@@ -614,12 +614,13 @@ function start(){
   document.querySelectorAll('a[href="#inicio"],a[href="#catalogo"]').forEach(a=>a.addEventListener('click',e=>{
     e.preventDefault();if(location.hash!==a.hash)history.pushState(null,'',a.hash);routeToCatalog();
   }));
+  const developerCredit='Site criado por Jefferson Felix · @jeff1995sp\n'+document.querySelector('a.jeff-author').href;
   $('shareMenu').onclick=()=>{
     const url=new URL('/',location.origin);url.hash=categoryURL(category);
     $('shareURL').value=url.href;
     $('shareHeading').textContent=category==='Todos'?'Compartilhar cardápio':categoryLabel(category);
     $('shareFeedback').textContent='';
-    $('shareWhatsapp').href='https://wa.me/?text='+encodeURIComponent('Hora Extra Drinks • '+(category==='Todos'?'Cardápio':categoryLabel(category))+' '+url.href);
+    $('shareWhatsapp').href='https://wa.me/?text='+encodeURIComponent('Hora Extra Drinks • '+(category==='Todos'?'Cardápio':categoryLabel(category))+' '+url.href+'\n\n'+developerCredit);
     $('shareNative').hidden=!navigator.share;
     $('shareDialog').showModal();
   };
@@ -628,7 +629,7 @@ function start(){
     try{await navigator.clipboard.writeText($('shareURL').value);$('shareFeedback').textContent='Link copiado.';}
     catch{$('shareURL').focus();$('shareURL').select();$('shareFeedback').textContent='Toque e segure o link para copiar.';}
   };
-  $('shareNative').onclick=async()=>{try{await navigator.share({title:'Hora Extra Drinks',url:$('shareURL').value});}catch(e){if(e.name!=='AbortError')$('shareFeedback').textContent='Use Copiar link para enviar.';}};
+  $('shareNative').onclick=async()=>{try{await navigator.share({title:'Hora Extra Drinks',text:'Hora Extra Drinks • Cardápio\n'+developerCredit,url:$('shareURL').value});}catch(e){if(e.name!=='AbortError')$('shareFeedback').textContent='Use Copiar link para enviar.';}};
   document.addEventListener('click',e=>{if(!e.target.closest('#categorySidebar,#menuToggle'))hideMenu();});
   document.addEventListener('keydown',e=>{
    if(e.key!=='Escape'||$('shareDialog').open||working)return;

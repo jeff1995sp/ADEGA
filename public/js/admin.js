@@ -175,25 +175,35 @@ function renderInventory(){
   const all=products.filter(p=>!isStandaloneIce(p)).sort((x,y)=>(order.indexOf(catalogCategory(x))<0?999:order.indexOf(catalogCategory(x)))-(order.indexOf(catalogCategory(y))<0?999:order.indexOf(catalogCategory(y)))||x.name.localeCompare(y.name,'pt-BR'));
   const filtered=all.filter(p=>{
     const cat=catalogCategory(p);
-    return (inventoryFilter==='Todos'||cat===inventoryFilter)&&(!inventorySearch||norm(p.name+' '+cat).includes(norm(inventorySearch)))&&(inventoryStatus==='all'||(inventoryStatus==='unpriced'&&!p.price_cents)||(inventoryStatus==='paused'&&!p.active)||(inventoryStatus==='out'&&!p.unlimited&&p.stock===0)||(inventoryStatus==='low'&&p.active&&!p.unlimited&&p.stock>0&&p.stock<=threshold)||(inventoryStatus==='active'&&p.active)||(inventoryStatus==='no-photo'&&photoStatusFor(p)==='pending'));
+    return (inventoryFilter==='Todos'||cat===inventoryFilter)&&(!inventorySearch||norm(p.name+' '+cat).includes(norm(inventorySearch)))&&(inventoryStatus==='all'||(inventoryStatus==='unpriced'&&!p.price_cents)||(inventoryStatus==='paused'&&!p.active)||(inventoryStatus==='out'&&!p.unlimited&&p.stock===0)||(inventoryStatus==='low'&&p.active&&!p.unlimited&&p.stock>0&&p.stock<=threshold)||(inventoryStatus==='active'&&p.active)||(inventoryStatus==='no-photo'&&(!p.image_url||photoStatusFor(p)==='pending')));
   });
+  const section=all.filter(p=>inventoryFilter==='Todos'||inventoryFilter===catalogCategory(p));
+  const stats=[['all','Itens',section.length],['no-photo','Sem foto',section.filter(p=>(!p.image_url||photoStatusFor(p)==='pending')).length],['out','Esgotados',section.filter(p=>!p.unlimited&&!p.stock).length],['paused','Pausados',section.filter(p=>!p.active).length]];
+  $('studioStats').innerHTML=stats.map(([key,label,value])=>`<button type="button" data-status="${key}" aria-pressed="${inventoryStatus===key}"><b>${value}</b>${label}</button>`).join('');
+  $('studioStats').hidden=inventoryFilter==='Sabores';
+  $('categoryPicker').value=inventoryFilter;
   const optionsMode=inventoryFilter==='Sabores';
   $('drinkOptionsPanel').classList.toggle('hidden',!optionsMode);
   $('inventoryList').classList.toggle('hidden',optionsMode);
   $('inventorySearchTools').classList.toggle('hidden',optionsMode);
   $('inventoryFilters').querySelectorAll('[data-inventory-filter]').forEach(el=>{el.classList.toggle('active',el.dataset.inventoryFilter===inventoryFilter);});
   if(optionsMode){renderDrinkOptions();return;}
-  $('inventoryCount').textContent=filtered.length+' de '+all.length+' produtos';
+  $('inventoryCount').textContent=filtered.length+' de '+section.length+' produtos';
   const row=p=>{
     const stock=p.unlimited?'Ilimitado':p.stock===0?'<span class="stock-badge out">Esgotado</span>':p.stock<=threshold?`<span class="stock-badge low">⚠ Só ${p.stock} restantes</span>`:`<span class="stock-badge">${p.stock} unidades</span>`;
     return `<div class="inventory-row"><div class="inventory-product-info"><img class="inventory-thumb" src="${esc(photoFor(p))}" data-fallback="${esc(photoFallbackFor(p))}" alt="Foto de ${esc(p.name)}" loading="lazy" onerror="if(this.dataset.fallback){const f=this.dataset.fallback;delete this.dataset.fallback;this.src=f}else{this.onerror=null;this.src='/imagens/foto-pendente.webp'}"><div><b>${esc(p.name)}</b><div class="tiny">${esc(catalogCategory(p))} · ${p.price_cents?fmt(p.price_cents):'Sem preço'} · ${p.active?'Ativo':'Pausado'}</div></div></div>
       <div>${stock}${p.standalone_limit!==undefined?`<div class="tiny sub">Limite avulso: ${p.standalone_limit} · saldo em Sabores: ${p.shared_stock}</div>`:''}</div><div><span class="pill ${p.active?'good':'bad'}">${p.active?'Ativo':'Pausado'}</span></div>
-      <div class="controls"><button class="btn btn-secondary btn-sm" data-action="stock" data-value="5" data-id="${p.id}">+5</button><button class="btn btn-secondary btn-sm" data-action="stock" data-value="10" data-id="${p.id}">+10</button>
+      <div class="studio-tools">${button('Editar / foto','edit',p.id,'','primary')}${button('Prévia do produto','preview',p.id)}${button(p.active?'Pausar':'Reativar','toggle',p.id,'',p.active?'danger':'secondary')}</div>
+      <details class="studio-quick"><summary>Ajustar preço e estoque</summary><div class="controls"><button class="btn btn-secondary btn-sm" data-action="stock" data-value="5" data-id="${p.id}">+5</button><button class="btn btn-secondary btn-sm" data-action="stock" data-value="10" data-id="${p.id}">+10</button>
       <input class="stock-set" type="number" min="0" max="1000000" data-stock-input="${p.id}" data-before="${p.standalone_limit??p.stock}" placeholder="Qtd." aria-label="Nova quantidade de ${esc(p.name)}">
-      ${button('Definir','setstock',p.id)}<span class="price-inline"><label for="price-${p.id}">Preço R$</label><input id="price-${p.id}" data-price-input="${p.id}" class="price-set" inputmode="decimal" value="${p.price_cents?(p.price_cents/100).toFixed(2).replace('.',','):''}" placeholder="0,00" aria-label="Preço de ${esc(p.name)} em reais">${button('Salvar preço','setprice',p.id,'','primary')}</span>${button(p.active?'Pausar':'Reativar','toggle',p.id,'',p.active?'danger':'primary')}${button('Prévia do produto','preview',p.id)}${button('Editar / foto','edit',p.id)}</div></div>`;
+      ${button('Definir','setstock',p.id)}<span class="price-inline"><label for="price-${p.id}">Preço R$</label><input id="price-${p.id}" data-price-input="${p.id}" class="price-set" inputmode="decimal" value="${p.price_cents?(p.price_cents/100).toFixed(2).replace('.',','):''}" placeholder="0,00" aria-label="Preço de ${esc(p.name)} em reais">${button('Salvar preço','setprice',p.id,'','primary')}</span></div></details></div>`;
   };
   const groups=new Map();for(const p of filtered){const cat=catalogCategory(p);if(!groups.has(cat))groups.set(cat,[]);groups.get(cat).push(p);}
-  $('inventoryList').innerHTML=filtered.length?[...groups].map(([cat,items])=>`<section class="inventory-group"><header class="inventory-group-heading"><h3>${esc(cat)}</h3><span>${items.length} itens</span></header>${items.map(row).join('')}</section>`).join(''):'<div class="empty">Nenhum produto encontrado.</div>';
+  const list=$('inventoryList');
+  if(list.contains(document.activeElement)&&document.activeElement.matches('input'))return;
+  const expanded=new Set([...list.querySelectorAll('details[open]')].map(el=>el.querySelector('[data-id]').dataset.id));
+  $('inventoryList').innerHTML=filtered.length?[...groups].map(([cat,items])=>`<section class="inventory-group"><header class="inventory-group-heading"><h3>${esc(cat)}</h3><span>${items.length} ${items.length===1?'item':'itens'}</span></header>${items.map(row).join('')}</section>`).join(''):'<div class="empty">Nenhum produto encontrado.</div>';
+  list.querySelectorAll('details.studio-quick').forEach(el=>{el.open=expanded.has(el.querySelector('[data-id]').dataset.id);});
 }
 function renderDrinkOptions(){
  const element=$('drinkOptionsList');
@@ -369,7 +379,22 @@ function renderOverview(){
  const tasks=[['Pedidos aguardando',ordReady?m.received:null,'orders','all'],['Produtos sem preço',catReady?m.unpriced:null,'inventory','unpriced'],['Produtos sem estoque',catReady?m.out:null,'inventory','out'],['Produtos pausados',catReady?m.paused:null,'inventory','paused'],['Estoque baixo em produtos ativos',catReady?m.low:null,'inventory','low'],['Fotos pendentes',catReady?m.noPhoto:null,'inventory','no-photo'],['Opções de dose indisponíveis',catReady&&drinkOptionsReady?m.optionsBlocked:null,'inventory','options']];
  $('overviewTasks').innerHTML=tasks.map(([label,n,tab,filter])=>'<button type="button" class="admin-task" data-admin-jump="'+tab+'" data-admin-filter="'+filter+'"><span>'+esc(label)+'</span><strong class="'+(n===null?'unknown':n>0?'attention':'clear')+'">'+(n===null?'—':n)+'</strong><span aria-hidden="true">›</span></button>').join('');
 }
-let selectedPhotoPreviewUrl=null;
+let selectedPhotoPreviewUrl=null, chosenFile=null, previousPhoto='', editorTrigger;
+function chooseFile(file){
+ if(selectedPhotoPreviewUrl)URL.revokeObjectURL(selectedPhotoPreviewUrl);
+ selectedPhotoPreviewUrl=null;
+ chosenFile=file||null;
+ if(file)selectedPhotoPreviewUrl=URL.createObjectURL(file);
+ $('discardFile').hidden=!file;
+ $('photoHelp').textContent=file?file.name:'JPG, PNG ou WebP até 8 MB.';
+ $('productError').textContent='';
+ setProductPhotoPreview(selectedPhotoPreviewUrl||$('editImage').value||previousPhoto);
+}
+function dismissEditor(){
+ $('editModal').classList.remove('open');
+ chooseFile(null);
+ if(editorTrigger?.isConnected)editorTrigger.focus({preventScroll:true});
+}
 function setProductPhotoPreview(src){
   $('editPhotoPreview').src=src||'/imagens/foto-pendente.webp';
 }
@@ -385,11 +410,15 @@ function inventoryAvailability(p){
 function updateEditAvailability(){
  const p={category:$('editCategory').value,active:$('editActive').checked,price_cents:priceParse($('editPrice').value)||0,stock:Number($('editStock').value),unlimited:$('editUnlimited').checked};
  $('editAvailability').textContent=inventoryAvailability(p);
+ $('studioName').textContent=$('editName').value.trim()||'Seu produto';
+ $('studioPrice').textContent=(p.price_cents?fmt(p.price_cents):'Sem preço')+' · '+(p.unlimited?'Ilimitado':p.stock+' un.');
+ $('editStock').disabled=p.unlimited;
+
 }
 function productModal(p){
-  if(selectedPhotoPreviewUrl){URL.revokeObjectURL(selectedPhotoPreviewUrl);selectedPhotoPreviewUrl=null;}
+  $('editId').dataset.draft='';editorTrigger=document.activeElement; $('productExtra').open=false;
   $('editTitle').textContent=p?'Editar produto':'Cadastrar produto';$('editId').value=p?.id||'';
-  $('editName').value=p?.name||'';$('editCategory').value=p?catalogCategory(p):(['Todos','Sabores'].includes(inventoryFilter)?'Doces e Salgadinhos':inventoryFilter);$('editDescription').value=p?productDescription(p):'';
+  $('editName').value=p?.name||'';$('editCategory').value=p?catalogCategory(p):(['Todos','Sabores'].includes(inventoryFilter)?'':inventoryFilter);$('editDescription').value=p?productDescription(p):'';
   $('editPrice').value=p?.price_cents?String((p.price_cents/100).toFixed(2)).replace('.',','):'';
   const originalStock=p?.standalone_limit??p?.stock??0;
   $('editStock').value=originalStock;
@@ -398,23 +427,34 @@ function productModal(p){
   $('editUnlimited').checked=Boolean(p?.unlimited);$('editActive').checked=Boolean(p?.active);updateEditAvailability();
   $('editIcon').value=p?.icon||'🥤';$('editImage').value=p?.image_url||'';$('editAge').checked=p?.age_restricted??true;
   $('editPhotoFile').value='';
-  setProductPhotoPreview(p?photoFor(p):'/imagens/foto-pendente.webp');
-  $('editModal').classList.add('open');
+  previousPhoto=p?photoFor(p):'/imagens/foto-pendente.webp';chooseFile(null);
+  $('editModal').classList.add('open');$('editModal').querySelector('.modal').scrollTop=0;$('closeEdit').focus({preventScroll:true});
 }
 async function fileToOptimizedDataUrl(file){
   if(!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error('Escolha uma foto JPG, PNG ou WebP.');
   if(file.size>8*1024*1024)throw Error('A foto original deve ter no máximo 8 MB.');
-  const bitmap=await createImageBitmap(file);
+  let bitmap,src;
   try{
-    const maxSide=800,ratio=Math.min(1,maxSide/Math.max(bitmap.width,bitmap.height));
-    const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*ratio));canvas.height=Math.max(1,Math.round(bitmap.height*ratio));
-    canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
-    for(const quality of [.82,.7,.58,.42,.28]){
-      const encoded=canvas.toDataURL('image/webp',quality);
-      if(encoded.length<235000)return {mime:'image/webp',base64:encoded.split(',')[1]};
+    try{bitmap=await createImageBitmap(file);}
+    catch{src=URL.createObjectURL(file);bitmap=new Image();bitmap.src=src;await bitmap.decode();}
+    const canvas=document.createElement('canvas');
+    for(const side of [1000,800,600,420]){
+      const ratio=Math.min(1,side/Math.max(bitmap.width,bitmap.height));
+      canvas.width=Math.max(1,Math.round(bitmap.width*ratio));canvas.height=Math.max(1,Math.round(bitmap.height*ratio));
+      const ctx=canvas.getContext('2d');
+      ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+      let mime='image/webp';
+      for(const quality of [.86,.74,.6,.49]){
+        let encoded=canvas.toDataURL(mime,quality);
+        if(!encoded.startsWith('data:'+mime+';base64,')){
+          mime='image/jpeg';ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+          encoded=canvas.toDataURL(mime,quality);
+        }
+        if(encoded.startsWith('data:'+mime+';base64,')&&encoded.length<235000)return {mime,base64:encoded.split(',')[1]};
+      }
     }
     throw Error('Foto grande demais. Escolha outra imagem.');
-  }finally{bitmap.close();}
+  }finally{bitmap?.close?.();if(src)URL.revokeObjectURL(src);}
 }
 let bulkPhotos=[];
 function clearBulkPhotos(){
@@ -461,30 +501,41 @@ async function saveProduct(e){
   const price=priceRaw===''?0:priceParse(priceRaw);
   const stock=Number($('editStock').value);
   if(price===null||price>100000000||!Number.isInteger(stock)||stock<0)return toast('Informe um preço válido ou deixe vazio; confira também o estoque.',true);
-  const photo=$('editPhotoFile').files?.[0];
+  const photo=chosenFile;
   const entry={name:$('editName').value.trim(),category:$('editCategory').value,description:$('editDescription').value.trim(),price_cents:price,stock,unlimited:$('editUnlimited').checked,icon:$('editIcon').value.trim()||'🥤',image_url:$('editImage').value.trim(),age_restricted:$('editAge').checked,active:$('editActive').checked};
   busy=true;
+  const form=$('editForm');form.inert=true;$('closeEdit').disabled=true;$('productError').textContent='';
+  $('saveItem').textContent=photo?'Preparando foto…':'Salvando…';
+  let draft=false;
   try{
     // Pré-processa antes de salvar, para evitar cadastros sem a foto pretendida.
     const photoData=photo?await fileToOptimizedDataUrl(photo):null;
+    $('saveItem').textContent='Salvando…';
+    const activateLast=entry.active&&(!id||($('editId').dataset.draft==='yes'));
     if(id){
       const {stock:_,...patch}=entry;
+      if(activateLast)patch.active=false;
       const before=Number($('editStock').dataset.before);
       if(!entry.unlimited&&stock!==before)patch.stock_change={before,after:stock};
       await api('admin-products',{id,...patch},{admin:true,method:'PATCH'});
       if(patch.stock_change)$('editStock').dataset.before=String(stock);
     }else{
-      const saved=await api('admin-products',entry,{admin:true});
+      const saved=await api('admin-products',{...entry,active:false},{admin:true});
       id=saved.product.id;$('editId').value=id;$('editStock').dataset.before=String(stock);
-      if(entry.active)await api('admin-products',{id,active:true},{admin:true,method:'PATCH'});
+      draft=true;$('editId').dataset.draft='yes';
     }
     if(photoData){
+      $('saveItem').textContent='Enviando foto…';
       const uploaded=await api('admin-photo',{id,...photoData},{admin:true});
       $('editImage').value=uploaded.image_url;
     }
+    if(activateLast)await api('admin-products',{id,active:true},{admin:true,method:'PATCH'});
     inventoryFilter=catalogCategory(entry);inventoryStatus='all';inventorySearch='';$('inventorySearch').value='';$('inventoryStatus').value='all';
-    $('editModal').classList.remove('open');toast('Produto salvo. '+inventoryAvailability(entry)+'.');
-  }catch(err){toast(err.message,true);}finally{busy=false;await refreshData(true);}
+    dismissEditor();toast('Produto salvo. '+inventoryAvailability(entry)+'.');
+  }catch(err){
+    $('productError').textContent=(draft||$('editId').dataset.draft==='yes'?'Cadastro criado. Tente salvar novamente neste formulário. ':'')+err.message;
+    $('productError').scrollIntoView({block:'nearest'});
+  }finally{form.inert=false;$('closeEdit').disabled=false;$('saveItem').textContent='Salvar produto';busy=false;await refreshData(true);}
 }
 function closeProductPreview(){
   const modal=$('productPreviewModal');
@@ -673,7 +724,15 @@ async function start(){
 
 
 
-  $('editCategory').innerHTML=CATEGORIES.slice(1).filter(c=>!['Doces e Balas','Salgadinhos','Doces e Snacks','Complementos','Doses'].includes(c)).map(c=>`<option>${esc(c)}</option>`).join('');
+  const picker=$('categoryPicker');
+  for(const b of $('inventoryFilters').querySelectorAll('[data-inventory-filter]'))picker.add(new Option(b.textContent,b.dataset.inventoryFilter));
+  for(const cat of ['Bebidas','Águas','Combos'])if(![...picker.options].some(o=>o.value===cat)){
+    const b=document.createElement('button');b.className='tab';b.dataset.inventoryFilter=cat;b.textContent=cat;$('inventoryFilters').append(b);picker.add(new Option(cat,cat));
+  }
+  picker.onchange=()=>[...$('inventoryFilters').children].find(b=>b.dataset.inventoryFilter===picker.value)?.click();
+  $('studioStats').onclick=e=>{const b=e.target.closest('[data-status]');if(!b)return;inventoryStatus=b.dataset.status;$('inventoryStatus').value=inventoryStatus;inventorySearch='';$('inventorySearch').value='';renderInventory();};
+  $('quickCreate').onclick=()=>{if(!busy){setTab('inventory');productModal(null);}};
+  $('editCategory').innerHTML='<option value="" disabled>Escolha a categoria</option>'+CATEGORIES.slice(1).filter(c=>!['Doces e Balas','Salgadinhos','Doces e Snacks','Complementos','Doses'].includes(c)).map(c=>`<option>${esc(c)}</option>`).join('');
   $('auditRefresh').onclick=()=>loadAudit();$('auditFilter').onchange=()=>loadAudit();$('auditMore').onclick=()=>loadAudit(true);
   document.querySelectorAll('.side-link').forEach(b=>b.addEventListener('click',()=>{setTab(b.dataset.tab);if(matchMedia('(max-width:800px)').matches)window.scrollTo(0,0);}));
   $('ordersList').addEventListener('click',e=>{const b=e.target.closest('button[data-action]');if(b)performAction(b);});
@@ -689,17 +748,24 @@ async function start(){
   $('inventoryStatus').addEventListener('change',e=>{inventoryStatus=e.target.value;renderInventory();});
   $('drinkOptionsList').addEventListener('click',e=>{const b=e.target.closest('button[data-action]');if(b)performAction(b);});
   $('exportCash')?.addEventListener('click',exportCash);
-  $('closeEdit').onclick=()=>$('editModal').classList.remove('open');
+  $('closeEdit').onclick=dismissEditor;
+  $('editModal').addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&!$('closeEdit').disabled)dismissEditor();
+    if(e.key!=='Tab')return;
+    if(e.shiftKey&&e.target===$('closeEdit')){e.preventDefault();$('saveItem').focus();}
+    else if(!e.shiftKey&&e.target===$('saveItem')){e.preventDefault();$('closeEdit').focus();}
+  });
   $('closeProductPreview')?.addEventListener('click',closeProductPreview);
   $('editForm').addEventListener('submit',saveProduct);
   for(const id of ['editPrice','editStock','editUnlimited','editActive'])$(id).addEventListener('input',updateEditAvailability);
-  $('editPhotoFile').addEventListener('change',()=>{
-    if(selectedPhotoPreviewUrl){URL.revokeObjectURL(selectedPhotoPreviewUrl);selectedPhotoPreviewUrl=null;}
-    const f=$('editPhotoFile').files?.[0];
-    if(f){selectedPhotoPreviewUrl=URL.createObjectURL(f);setProductPhotoPreview(selectedPhotoPreviewUrl);}
-    else setProductPhotoPreview($('editImage').value||'/imagens/'+photoSlug($('editName').value)+'.webp');
-  });
-  $('editImage').addEventListener('change',()=>{if(!$('editPhotoFile').files?.length)setProductPhotoPreview($('editImage').value||'/imagens/foto-pendente.webp');});
+  for(const id of ['editName','editCategory'])$(id).addEventListener('input',updateEditAvailability);
+  for(const [buttonId,fileId] of [['pickGallery','editPhotoFile'],['pickCamera','cameraFile']]){
+    $(buttonId).onclick=()=>$(fileId).click();
+    $(fileId).onchange=e=>{const file=e.target.files?.[0];if(file)chooseFile(file);e.target.value='';};
+  }
+  $('discardFile').onclick=()=>chooseFile(null);
+  $('editPhotoPreview').onerror=()=>{if(!$('editPhotoPreview').src.endsWith('/foto-pendente.webp'))setProductPhotoPreview('');};
+  $('editImage').onchange=()=>{if(!chosenFile)setProductPhotoPreview($('editImage').value);};
   $('shopToggle').onclick=async()=>{
    if(!shopToggleReady||shopToggleBusy)return;
    const next=!shop.accepting_orders;
