@@ -1,6 +1,6 @@
-import {keysFor,validSubscription,bindPush,notifyReady,removePush} from './order-push.js';
+import {keysFor,validSubscription,bindPush,notifyExchange,notifyReady,removePush} from './order-push.js';
 import {pickupNameKey,duplicateNames} from '../public/js/pickup-code.js';
-import { isDoseProduct, energyMatchesDose, CATEGORIES, publicCatalogProduct, doseUnitPrice } from '../public/js/shared.js';
+import { normalizeProduct, isDoseProduct, energyMatchesDose, CATEGORIES, publicCatalogProduct, doseUnitPrice } from '../public/js/shared.js';
 
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','X-Content-Type-Options':'nosniff'}});
 class ApiError extends Error{constructor(message,status=400){super(message);this.status=status;}}
@@ -297,7 +297,115 @@ async function cancel(db,id,restoreStock=true,customerToken=null){
  if(!result[result.length-1].meta.changes)reject(customer?'O pedido já começou a ser preparado, foi pago ou encerrado. Fale com o atendente.':'Pedido encerrado ou pago. Pedido pago exige estorno.',409);
  return json({ok:true});
 }
+// One unresolved offer per order. The customer can only answer the exact quote displayed.
+const exchangeDB=new WeakSet();
+async function ensureExchanges(db){
+ if(exchangeDB.has(db))return;
+ await run(db,`CREATE TABLE IF NOT EXISTS order_exchanges(
+  order_id TEXT PRIMARY KEY REFERENCES orders(id) ON DELETE CASCADE,
+  offer_id TEXT NOT NULL, line_id INTEGER NOT NULL, quote TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('waiting','declined','accepted')), changed_at TEXT NOT NULL)`);
+ exchangeDB.add(db);
+}
+const exchangeable="status IN ('received','preparing') AND payment_status='pending' AND payment_method IN ('cash','card')";
+const exchangeView=r=>r?{...JSON.parse(r.quote),offer_id:r.offer_id,line_id:r.line_id,state:r.state}:null;
+function resources(line){
+ return [['product',line.product_id],['option',line.ice_option_id],['option',line.energy_option_id||standaloneEnergyId(line.product_id)]].filter(([,id])=>id);
+}
+async function makeQuote(db,order,line,choice){
+ const qty=line.quantity;
+ if(!idOk(choice.product_id)||line.product_id===choice.product_id)reject('Escolha outro produto.');
+ const p=await one(db,'SELECT * FROM products WHERE id=?',choice.product_id);
+ if(!p?.active||!visible(p)||p.price_cents<1||(!p.unlimited&&p.stock<qty))reject('Substituto indisponível. Peça outra sugestão.',409);
+ const dose=isDoseProduct(p),shake=p.category==='Batidas',shared=standaloneEnergyId(p.id);
+ const iceId=choice.ice_option_id||null,energyId=choice.energy_option_id||null,alcohol=choice.alcohol||null;
+ if(dose?(!idOk(iceId)||!idOk(energyId)):(iceId||energyId))reject('Confira o gelo e o energético.');
+ if(shake?!['com','sem'].includes(alcohol):!!alcohol)reject('Confira a opção de álcool.');
+ const next={product_id:p.id,ice_option_id:iceId,energy_option_id:energyId,alcohol};
+ const changes=[],old=resources(line),fresh=resources(next);
+ const reservations=await many(db,'SELECT * FROM stock_reservations WHERE order_id=?',order.id);
+ let ice,energy;
+ for(const [kind,id] of [...old,...fresh.filter(([,id])=>!old.some(([,v])=>v===id))]){
+  const table=kind==='product'?'products':'drink_options';
+  const existing=reservations.find(r=>r.kind===kind&&r.item_id===id)?.quantity||0;
+  const release=old.some(([,v])=>v===id)?Math.min(qty,existing):0;
+  const add=fresh.some(([,v])=>v===id);
+  const item=kind==='product'&&add?p:await one(db,'SELECT * FROM '+table+' WHERE id=?',id);
+  if(!item)reject('Item não encontrado.',409);
+  const take=add&&!item.unlimited?qty:0;
+  if(add&&(!item.active||item.stock+release<take))reject('Estoque insuficiente. Solicite outra sugestão.',409);
+  if(kind==='option'&&add){
+   if(item.option_group!==(id===iceId?'ice':'energy'))reject('Opção inválida.');
+   if(id===iceId)ice=item;else energy=item;
+  }
+  changes.push({table,kind,id,existing,delta:take-release,add,item});
+ }
+ if(dose&&!energyMatchesDose(p,energy))reject('Energético incompatível.');
+ const name=normalizeProduct(p).name+(shake?' | '+(alcohol==='com'?'Com álcool':'Sem álcool'):'')+(dose?' | Gelo: '+ice.name+' | Energético: '+energy.name:'');
+ const unit=doseUnitPrice(p,dose?energy:null),total=order.total_cents+qty*(unit-line.unit_price_cents);
+ if(!int(total,1,MAX_MONEY)||order.payment_method==='cash'&&total>order.cash_given_cents)reject('Escolha um item que caiba no valor informado para pagamento.',409);
+ const quote={...next,original:line.product_name,original_id:line.product_id,old_unit:line.unit_price_cents,name,quantity:qty,unit,total,previous:order.total_cents,age:!!p.age_restricted};
+ return {quote,changes};
+}
+async function exchange(db,body,admin){
+ await ensureExchanges(db);
+ if(!uuid(body.id)||(!admin&&!uuid(body.token)))reject('Pedido inválido.');
+ const o=await one(db,'SELECT * FROM orders WHERE id=?'+(admin?'':' AND public_token=?'),body.id,...(admin?[]:[body.token]));
+ if(!o)missing();
+ const previous=await one(db,'SELECT * FROM order_exchanges WHERE order_id=?',o.id);
+ if(!admin&&(!previous||previous.offer_id!==body.offer_id||!['accept','decline'].includes(body.answer)))reject('Proposta inválida ou desatualizada.',409);
+ if(!admin&&previous.state!=='waiting'){
+  if(previous.state===(body.answer==='accept'?'accepted':'declined'))return {ok:true};
+  reject('Esta proposta já foi respondida.',409);
+ }
+ if(!['received','preparing'].includes(o.status)||o.payment_status!=='pending'||!['cash','card'].includes(o.payment_method))reject('A troca exige pedido aberto e ainda não pago.',409);
+ if(admin&&(previous?.state==='waiting'||previous?.state==='declined'&&previous.line_id!==body.line_id))reject('Resolva primeiro a troca em andamento.',409);
+ const lineId=admin?body.line_id:previous.line_id;
+ if(!int(lineId,1,Number.MAX_SAFE_INTEGER))reject('Selecione o item esgotado.');
+ const line=await one(db,'SELECT * FROM order_items WHERE id=? AND order_id=?',lineId,o.id);
+ if(!line)missing();
+ const at=now(),eligible="EXISTS(SELECT 1 FROM orders WHERE id=? AND "+exchangeable+" AND total_cents=?)";
+ if(!admin&&body.answer==='decline'){
+  const r=await run(db,"UPDATE order_exchanges SET state='declined',changed_at=? WHERE order_id=? AND offer_id=? AND state='waiting' AND "+eligible,at,o.id,body.offer_id,o.id,o.total_cents);
+  if(!r.meta.changes)reject('Proposta encerrada.',409);
+  return {ok:true};
+ }
+ const {quote,changes}=await makeQuote(db,o,line,admin?body:JSON.parse(previous.quote));
+ const encoded=JSON.stringify(quote);
+ if(admin){
+  if(body.total!==quote.total||body.name!==quote.name)reject('O item ou o preço mudou. Confira a sugestão.',409);
+  const offer=crypto.randomUUID();
+  const gate=eligible+" AND EXISTS(SELECT 1 FROM order_items WHERE id=? AND order_id=? AND product_id=?) AND COALESCE((SELECT offer_id FROM order_exchanges WHERE order_id=?),'')=?";
+  const batch=[stmt(db,`INSERT INTO order_exchanges(order_id,offer_id,line_id,quote,state,changed_at)
+   VALUES(?,CASE WHEN ${gate} THEN ? ELSE NULL END,?,?,'waiting',?)
+   ON CONFLICT(order_id) DO UPDATE SET offer_id=excluded.offer_id,line_id=excluded.line_id,quote=excluded.quote,state='waiting',changed_at=excluded.changed_at`,o.id,o.id,o.total_cents,line.id,o.id,line.product_id,o.id,previous?.offer_id||'',offer,line.id,encoded,at)];
+  if(body.pause===true)batch.push(stmt(db,'UPDATE products SET active=0 WHERE id=?',line.product_id));
+  try{await db.batch(batch);}catch{reject('O pedido mudou. Atualize e tente de novo.',409);}
+  return {ok:true,offer_id:offer};
+ }
+ if(encoded!==previous.quote)reject('O preço ou o item mudou. Recuse e peça outra opção.',409);
+ // A failed guard violates NOT NULL, rolling back the entire D1 batch.
+ const batch=[stmt(db,`UPDATE orders SET total_cents=CASE WHEN ${exchangeable} AND total_cents=? AND EXISTS(
+   SELECT 1 FROM order_exchanges WHERE order_id=? AND offer_id=? AND state='waiting'
+ ) AND EXISTS(SELECT 1 FROM order_items WHERE id=? AND order_id=? AND product_id=? AND quantity=?)
+ THEN ? ELSE NULL END,updated_at=? WHERE id=?`,o.total_cents,o.id,body.offer_id,line.id,o.id,line.product_id,line.quantity,quote.total,at,o.id)];
+ for(const {table,kind,id,existing,delta,add,item} of changes){
+  const guard=add?" AND active=1 AND unlimited=? AND name=?"+(kind==='product'?' AND category=? AND price_cents=? AND age_restricted=?':' AND option_group=?'):'';
+  const checks=add?[item.unlimited,item.name,...(kind==='product'?[item.category,item.price_cents,item.age_restricted]:[item.option_group])]:[];
+  batch.push(stmt(db,`UPDATE ${table} SET stock=CASE WHEN stock>=? ${guard} AND COALESCE((SELECT quantity FROM stock_reservations WHERE order_id=? AND kind=? AND item_id=?),0)=? THEN stock-? ELSE NULL END WHERE id=?`,delta,...checks,o.id,kind,id,existing,delta,id));
+  if(!delta)continue;
+  if(existing+delta===0)batch.push(stmt(db,'DELETE FROM stock_reservations WHERE order_id=? AND kind=? AND item_id=?',o.id,kind,id));
+  else batch.push(stmt(db,'INSERT INTO stock_reservations(order_id,kind,item_id,quantity) VALUES(?,?,?,?) ON CONFLICT(order_id,kind,item_id) DO UPDATE SET quantity=excluded.quantity',o.id,kind,id,existing+delta));
+ }
+ batch.push(stmt(db,'UPDATE order_items SET product_id=?,product_name=?,unit_price_cents=?,ice_option_id=?,energy_option_id=? WHERE id=? AND order_id=?',quote.product_id,quote.name,quote.unit,quote.ice_option_id,quote.energy_option_id,line.id,o.id));
+ batch.push(stmt(db,`UPDATE orders SET age_required=EXISTS(SELECT 1 FROM order_items i JOIN products p ON p.id=i.product_id WHERE i.order_id=? AND p.age_restricted=1),age_checked=0 WHERE id=?`,o.id,o.id));
+ batch.push(stmt(db,"UPDATE order_exchanges SET state='accepted',changed_at=? WHERE order_id=? AND offer_id=?",at,o.id,body.offer_id));
+ try{await db.batch(batch);}catch{reject('A disponibilidade mudou. Atualize o pedido antes de confirmar.',409);}
+ return {ok:true};
+}
+
 async function orderAction(db,body){
+ await ensureExchanges(db);
  if(!uuid(body.id))reject('Pedido inválido.');
  const date=now(),open=" AND status IN ('received','preparing','ready')";
  let sql,args;
@@ -322,6 +430,9 @@ async function orderAction(db,body){
  else reject('Status inválido.');break;
  default:reject('Ação inválida.');
  }
+ if(['paid','status','finishcash','finishcard'].includes(body.action)){
+  sql+=" AND NOT EXISTS(SELECT 1 FROM order_exchanges x WHERE x.order_id=orders.id AND x.state IN ('waiting','declined'))";
+ }
  const order=await one(db,'UPDATE orders SET '+sql+' RETURNING *',...args);
  if(!order)reject('Ação bloqueada. Confira pagamento, documento e situação do pedido.',409);
  const [display]=await displayOrders(db,[order]);return json({order:display});
@@ -333,6 +444,7 @@ async function ensureSolo(db){
  soloReady.add(db);
 }
 async function orders(db){
+ await ensureExchanges(db);
  await ensureSolo(db);
  const solo=Boolean((await one(db,'SELECT solo FROM service_mode WHERE id=1'))?.solo);
  const list=await many(db,"SELECT * FROM orders WHERE status IN ('received','preparing','ready') ORDER BY created_at ASC,order_no ASC");
@@ -342,9 +454,10 @@ async function orders(db){
  const service_metrics=await one(db,"SELECT COUNT(*) AS count,AVG((julianday(ready_at)-julianday(created_at))*86400) AS average_seconds FROM orders o WHERE status IN ('ready','delivered') AND ready_at>=? AND ready_at<? AND julianday(ready_at)>=julianday(created_at) AND NOT EXISTS(SELECT 1 FROM cash_archived_orders a JOIN cash_batches b ON b.id=a.batch_id WHERE a.order_id=o.id AND b.kind='test')",start,end);
  if(!list.length)return json({solo,orders:[],...demand,service_metrics});
  const ids=JSON.stringify(list.map(o=>o.id));
- const lines=await many(db,'SELECT i.order_id,i.product_id,i.product_name,i.quantity,i.unit_price_cents,i.ice_option_id,i.energy_option_id,p.category,p.image_url FROM order_items i LEFT JOIN products p ON p.id=i.product_id WHERE i.order_id IN (SELECT value FROM json_each(?)) ORDER BY i.id',ids);
+ const offers=new Map((await many(db,'SELECT * FROM order_exchanges WHERE order_id IN (SELECT value FROM json_each(?))',ids)).map(row=>[row.order_id,exchangeView(row)]));
+ const lines=await many(db,'SELECT i.id AS line_id,i.order_id,i.product_id,i.product_name,i.quantity,i.unit_price_cents,i.ice_option_id,i.energy_option_id,p.category,p.image_url FROM order_items i LEFT JOIN products p ON p.id=i.product_id WHERE i.order_id IN (SELECT value FROM json_each(?)) ORDER BY i.id',ids);
  const groups=new Map();for(const i of lines){if(!groups.has(i.order_id))groups.set(i.order_id,[]);groups.get(i.order_id).push(i);}
- const same=duplicateNames(list);return json({solo,orders:(await displayOrders(db,list)).map(({public_token,...o})=>({...o,duplicate_name:same.has(pickupNameKey(o)),order_items:groups.get(o.id)||[]})),...demand,service_metrics});
+ const same=duplicateNames(list);return json({solo,orders:(await displayOrders(db,list)).map(({public_token,...o})=>({...o,exchange:offers.get(o.id)||null,duplicate_name:same.has(pickupNameKey(o)),order_items:groups.get(o.id)||[]})),...demand,service_metrics});
 }
 const ensureCashArchiveReady=new WeakSet();
 async function ensureCashArchive(db){
@@ -625,14 +738,25 @@ async function handler(request,env,ctx){
  const task=removePush(db,body.id).catch(()=>{});if(ctx?.waitUntil)ctx.waitUntil(task);else await task;
  return r;
  }
+ if((route==='admin-exchange'||route==='answer-exchange')&&method==='POST'){
+  await rate(db,request,route,60,300);
+  await ensureAudit(db);
+  const result=await exchange(db,body,admin);
+  if(admin){
+   const task=notifyExchange(db,body.id,result.offer_id,url.origin).catch(()=>false);
+   if(ctx?.waitUntil)ctx.waitUntil(task);else await task;
+  }
+  return json(result);
+ }
  if(route==='track'&&method==='POST'){
+ await ensureExchanges(db);
  if(!uuid(body.id)||!uuid(body.token))reject('Acompanhamento inválido.');
- const order=await one(db,'SELECT id,order_no,first_name,last_name,status,payment_status,total_cents,payment_method,created_at,updated_at,ready_at FROM orders WHERE id=? AND public_token=?',body.id,body.token);if(!order)missing();let reviewed=false;if(order.status==='delivered'){await ensureReviews(db);reviewed=Boolean(await one(db,'SELECT id FROM store_reviews WHERE order_id=?',order.id));}if(order.status==='ready'){const task=notifyReady(db,order.id,url.origin).catch(()=>false);if(ctx?.waitUntil)ctx.waitUntil(task);else await task;}const [display]=await displayOrders(db,[order]);const repeat_items=order.status==='delivered'?await many(db,"SELECT product_id AS id,quantity,ice_option_id AS ice_id,energy_option_id AS energy_id,CASE WHEN product_name LIKE '% | Com álcool' THEN 'com' WHEN product_name LIKE '% | Sem álcool' THEN 'sem' ELSE NULL END AS shake_alcohol FROM order_items WHERE order_id=? ORDER BY id",order.id):[];return json({high_demand:['received','preparing'].includes(order.status)?(await demandStatus(db)).high_demand:false,order:{...display,reviewed,repeat_items}});
+ const order=await one(db,'SELECT id,order_no,first_name,last_name,status,payment_status,total_cents,payment_method,created_at,updated_at,ready_at FROM orders WHERE id=? AND public_token=?',body.id,body.token);if(!order)missing();let reviewed=false;if(order.status==='delivered'){await ensureReviews(db);reviewed=Boolean(await one(db,'SELECT id FROM store_reviews WHERE order_id=?',order.id));}if(order.status==='ready'){const task=notifyReady(db,order.id,url.origin).catch(()=>false);if(ctx?.waitUntil)ctx.waitUntil(task);else await task;}const [display]=await displayOrders(db,[order]);const repeat_items=order.status==='delivered'?await many(db,"SELECT product_id AS id,quantity,ice_option_id AS ice_id,energy_option_id AS energy_id,CASE WHEN product_name LIKE '% | Com álcool' THEN 'com' WHEN product_name LIKE '% | Sem álcool' THEN 'sem' ELSE NULL END AS shake_alcohol FROM order_items WHERE order_id=? ORDER BY id",order.id):[];return json({high_demand:['received','preparing'].includes(order.status)?(await demandStatus(db)).high_demand:false,order:{...display,reviewed,repeat_items,exchange:['received','preparing'].includes(order.status)?exchangeView(await one(db,'SELECT * FROM order_exchanges WHERE order_id=?',order.id)):null}});
  }
  if(route==='tv'&&method==='GET'){
  if(!env.TV_PASSCODE||env.TV_PASSCODE.length<12)reject('Configure TV_PASSCODE.',503);
  if(!await equal(request.headers.get('X-TV-Code'),env.TV_PASSCODE)){await rate(db,request,'tv',10,300);reject('Código da TV incorreto.',403);}
- const orders=await many(db,"SELECT id,order_no AS number,first_name,last_name,status,voice,ready_at,created_at FROM orders WHERE status IN ('received','preparing','ready') ORDER BY created_at ASC,order_no ASC");
+ const orders=await many(db,"SELECT id,order_no AS arrival_no,order_no AS number,first_name,last_name,status,voice,ready_at,created_at FROM orders WHERE status IN ('received','preparing','ready') ORDER BY created_at ASC,order_no ASC");
  const outOfSequence=await one(db,"SELECT EXISTS(SELECT 1 FROM orders newer WHERE newer.status IN ('ready','delivered') AND newer.order_no>(SELECT MIN(order_no) FROM orders WHERE status IN ('received','preparing'))) AS active");
  return json({orders:(await displayOrders(db,orders,'number')).map(o=>({...o,public_name:o.first_name+' '+o.last_name})),out_of_sequence:Boolean(outOfSequence?.active),...await demandStatus(db)});
  }
