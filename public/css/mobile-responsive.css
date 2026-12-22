@@ -379,3 +379,20 @@ body:has(#editModal.open){overflow:hidden}
 #editForm .studio-upload{scroll-margin:74px}
 #editModal .modal{scroll-padding:72px 0 84px}
 @media(min-width:901px){#appScreen .sidebar{max-height:100dvh;overflow-y:auto}}
+
+.swap-dialog,.swap-box,.swap-alert{background:#231c24;color:#fff;border:1px solid #81504b;border-radius:16px;line-height:1.45;overflow-wrap:anywhere}
+.swap-dialog{margin:auto;width:min(460px,94vw);max-height:91dvh;padding:18px;overflow:auto}
+.swap-dialog::backdrop{background:#08070ad9}
+.swap-box,.swap-alert,.swap-dialog form,.swap-config{display:grid;gap:10px}
+.swap-box,.swap-alert{padding:14px;margin:14px 0;font-size:14px}
+.swap-alert{background:#191b23;border-color:#393d49}
+.swap-box strong,.swap-summary{color:#ffd196;font-size:1rem}
+.swap-dialog .modal-head{display:flex;justify-content:space-between;gap:15px;align-items:center}
+.swap-dialog select{display:block;margin:4px 0;width:100%;max-width:100%;border:1px solid #514553;border-radius:9px;background:#12121a;color:white;padding:9px;font-size:16px;min-height:46px}
+.swap-dialog :is(label,form,.swap-config),.swap-box>*{min-width:0}
+.swap-pause{display:flex;gap:10px;font-size:14px}
+.swap-pause input{flex:none;width:22px!important;height:22px;accent-color:#ea3452}
+.swap-box button,.swap-alert button,.swap-dialog button{min-height:44px;white-space:normal!important;height:auto;overflow-wrap:anywhere}
+.swap-dialog [role=alert],#swapProblem{color:#ff9cae}
+.swap-dialog :empty:not(select,input),.swap-alert [hidden],#swapProblem:empty{display:none!important}
+body:has(.swap-dialog[open]){overflow:hidden}

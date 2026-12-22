@@ -17,8 +17,8 @@ body.tv-reference-ready .tv-concept-canvas{min-width:0;aspect-ratio:16/9;backgro
 .tv-reference-ready .tv-queue-count{margin-left:auto;font-size:clamp(8px,.85vw,17px);white-space:normal}
 body.tv-reference-ready .tv-concept-canvas .tv-concept-list{left:2%;width:47.2%;top:42%;height:44%;padding:.45vw;display:grid;grid-auto-flow:column;grid-template-columns:repeat(var(--tv-art-columns,1),minmax(0,1fr));grid-template-rows:repeat(var(--tv-art-rows,1),minmax(0,1fr));gap:.35vw;border:1px solid #f54f2c;border-radius:10px;background:#0e090ce8;box-shadow:0 0 8px #df2c16;align-items:stretch}
 body.tv-reference-ready .tv-concept-canvas .tv-concept-ready{left:50.8%;border-color:#71fd2b;box-shadow:0 0 8px #55e91c}
-body.tv-reference-ready .tv-concept-canvas .tv-ticket{height:100%;min-width:0;min-height:0;padding:.15vw .5vw;gap:.4vw;animation:none;--tv-accent:#ffd52c;border:1px solid #ff762f;border-left:3px solid #ff762f;border-radius:6px;background:#21100f}
-body.tv-reference-ready .tv-concept-ready .tv-ticket{--tv-accent:#89ff3d;border-color:#79ff30;background:#0d2111}
+body.tv-reference-ready .tv-concept-canvas .tv-concept-list .tv-ticket{height:100%;min-width:0;min-height:0;padding:.15vw .5vw;gap:.4vw;animation:none;--tv-accent:#ffd52c;border:1px solid #ff762f;border-left:3px solid #ff762f;border-radius:6px;background:#21100f}
+body.tv-reference-ready .tv-concept-canvas .tv-concept-ready .tv-ticket{--tv-accent:#89ff3d;border-color:#79ff30;background:#0d2111}
 .tv-reference-ready .tv-ticket-number{flex:0 0 26%;padding-right:.25vw}.tv-reference-ready .tv-ticket-number span{display:none}
 body.tv-reference-ready .tv-concept-list .tv-ticket-number b{font-size:clamp(12px,1.65vw,34px)}
 body.tv-reference-ready .tv-concept-list .tv-ticket strong{font-size:clamp(14px,2.2vw,44px);text-shadow:1px 2px #000}
