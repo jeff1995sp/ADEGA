@@ -9,6 +9,17 @@ const validUuid = v => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 const validPhotoUrl = value => /^https:\/\//i.test(value) || /^\/imagens\/[a-z0-9-]+\.webp$/.test(value);
 const prohibited = /(?:\b(?:vape|vapes|pod|pods|e-?cig|puff\s*bar)\b|cigarro\s*eletr[oô]nico|dispositivo\s*eletr[oô]nico\s*para\s*fumar)/i;
 const allowedCats = new Set(["Cervejas","Whisky","Gin","Doses","Batidas","Caipirinhas","Vinhos","Bebidas prontas","Águas e Refrigerantes","Complementos","Doces e Snacks","Doces e Balas","Salgadinhos","Diversos","Bebidas","Águas","Combos","Tabacaria"]);
+async function activeOrders(sb,fields){
+  const orders=[];
+  for(let offset=0; ;offset+=500){
+    const q=await sb.from('orders').select(fields).in('status',['received','preparing','ready'])
+      .order('created_at',{ascending:true}).order('order_no',{ascending:true}).order('id',{ascending:true})
+      .range(offset,offset+499);
+    if(q.error)throw q.error;
+    orders.push(...q.data);
+    if(q.data.length<500)return orders;
+  }
+}
 const friendly = text => {
   const dict = { ADEGA_FECHADA:'A adega está temporariamente fechada para pedidos.', PRODUTO_INDISPONIVEL:'Um produto foi pausado, esgotou ou está sem preço.', INFORME_NOME_SOBRENOME:'Informe nome e sobrenome.', PAGAMENTO_ONLINE_EM_CONFIGURACAO:'Pagamento online ainda não está integrado.', VALOR_PARA_TROCO_INSUFICIENTE:'Informe um valor para troco igual ou maior que o total.', ESTOQUE_INSUFICIENTE:'Estoque insuficiente.', OPCAO_INDISPONIVEL:'O gelo ou energético escolhido foi pausado ou esgotou. Selecione outro.', SELECIONE_GELO_ENERGETICO:'Escolha o gelo e o energético para a dose.', ENERGETICO_DA_DOSE_INCORRETO:'Escolha o energético correspondente à dose.', ENERGETICO_NAO_INCLUSO:'Esta dose avulsa não inclui Red Bull. Selecione uma dose com Red Bull.', OPCAO_NAO_PERMITIDA:'Esta opção não pertence ao produto escolhido.', ESCOLHA_VOZ_MASCULINA_OU_FEMININA:'Selecione a voz antes de marcar o pedido como pronto.', PAGAMENTO_NAO_CONFIRMADO:'Entrega bloqueada: confirme o recebimento do pagamento.', CONFIRA_COMPROVANTE_PIX:'Confira o comprovante do Pix na retirada.', CONFIRA_DOCUMENTO_MAIORIDADE:'Confirme o documento de maioridade antes de entregar.', CONFIRMACAO_ONLINE_SOMENTE_PELO_GATEWAY:'Pagamento online só pode ser confirmado pelo provedor.'};
   const key = String(text || '').split(':')[0];
@@ -55,7 +66,7 @@ export default async function handler(request) {
         sb.from('drink_options').select('id,option_group,name,active,stock,unlimited,sort_order').order('sort_order').order('name')
       ]);
       if(settings.error || products.error) throw settings.error || products.error;
-      return send({store:settings.data,products:products.data,drink_options:options.error?[]:options.data,drink_options_ready:!options.error,online_enabled:false});
+      return send({payment_methods:['cash'],store:settings.data,products:products.data,drink_options:options.error?[]:options.data,drink_options_ready:!options.error,online_enabled:false});
     }
     if (route === 'admin-catalog' && method === 'GET') {
       const [settings,products,options] = await Promise.all([
@@ -64,7 +75,7 @@ export default async function handler(request) {
         sb.from('drink_options').select('id,option_group,name,active,stock,unlimited,sort_order').order('option_group').order('sort_order')
       ]);
       if(settings.error || products.error) throw settings.error || products.error;
-      return send({store:settings.data,products:products.data,drink_options:options.error?[]:options.data,drink_options_ready:!options.error,online_enabled:false});
+      return send({payment_methods:['cash'],store:settings.data,products:products.data,drink_options:options.error?[]:options.data,drink_options_ready:!options.error,online_enabled:false});
     }
     if (route === 'login' && method === 'POST') {
       const email=String(body.email||'').trim(),password=String(body.password||'');
@@ -95,10 +106,8 @@ export default async function handler(request) {
       const configured=process.env.TV_PASSCODE || '';
       if (configured.length < 12) return fail('Configure TV_PASSCODE com no mínimo 12 caracteres.',503);
       if (!compareCode(request.headers.get('x-tv-code'),configured)) return fail('Código da TV incorreto.',403);
-      const q=await sb.from('orders').select('id,order_no,first_name,last_name,status,voice,ready_at,created_at')
-        .in('status',['received','preparing','ready']).order('created_at',{ascending:false}).limit(60);
-      if(q.error) throw q.error;
-      return send({orders:q.data.map(o=>({id:o.id,number:o.order_no,first_name:o.first_name,last_name:o.last_name,public_name:`${o.first_name} ${o.last_name}`,status:o.status,voice:o.voice,ready_at:o.ready_at,created_at:o.created_at}))});
+      const orders=await activeOrders(sb,'id,order_no,first_name,last_name,status,voice,ready_at,created_at');
+      return send({orders:orders.map(o=>({id:o.id,number:o.order_no,first_name:o.first_name,last_name:o.last_name,public_name:`${o.first_name} ${o.last_name}`,status:o.status,voice:o.voice,ready_at:o.ready_at,created_at:o.created_at}))});
     }
     if (route === 'create-order' && method === 'POST') {
       if(body.honeypot) return fail('Pedido não aceito.',429);
@@ -125,7 +134,7 @@ export default async function handler(request) {
       for(let pages=0;pages<20;pages++){
         const q=await sb.from('orders').select('id,order_no,first_name,last_name,payment_method,total_cents,paid_at,order_items(product_name,quantity,unit_price_cents)')
           .eq('payment_status','paid').gte('paid_at',start).lt('paid_at',end)
-          .order('paid_at',{ascending:false}).range(from,from+999);
+          .order('paid_at',{ascending:false}).order('id',{ascending:false}).range(from,from+999);
         if(q.error)throw q.error;
         allPaid.push(...q.data);if(q.data.length<1000)break;from+=1000;
       }
@@ -144,14 +153,11 @@ export default async function handler(request) {
       return send({day,paid_count:allPaid.length,pending_count:pendingQ.count||0,
         total_cents:allPaid.reduce((n,o)=>n+o.total_cents,0),item_count:items,
         by_method:totals,products:[...products.entries()].map(([name,v])=>({name,...v})),
-        transactions:allPaid.slice(0,500),truncated:allPaid.length>=20000});
+        transactions:allPaid,truncated:allPaid.length>=20000});
     }
     if (route === 'admin-orders' && method === 'GET') {
-      const q=await sb.from('orders')
-        .select('id,order_no,first_name,last_name,payment_method,payment_status,status,cash_given_cents,total_cents,receipt_checked,age_checked,age_required,voice,ready_at,paid_at,created_at,order_items(product_name,quantity,unit_price_cents)')
-        .order('created_at',{ascending:false}).limit(250);
-      if(q.error) throw q.error;
-      return send({orders:q.data});
+      const orders=await activeOrders(sb,'id,order_no,first_name,last_name,payment_method,payment_status,status,cash_given_cents,total_cents,receipt_checked,age_checked,age_required,voice,ready_at,paid_at,created_at,order_items(product_name,quantity,unit_price_cents)');
+      return send({orders:orders});
     }
     if (route === 'admin-photo' && method === 'POST') {
       if(!validUuid(body.id)) return fail('Selecione um produto válido.');
@@ -207,7 +213,16 @@ export default async function handler(request) {
       if(body.image_url!==undefined){const val=String(body.image_url||'').trim();if(val&&(!validPhotoUrl(val)||val.length>1200))return fail('URL da foto inválida.');patch.image_url=val||null;}
       if(body.sort_order!==undefined){if(!Number.isInteger(body.sort_order))return fail('Ordem inválida.');patch.sort_order=body.sort_order;}
       if(!Object.keys(patch).length)return fail('Nenhuma alteração informada.');
-      const q=await sb.from('products').update(patch).eq('id',body.id).select().single();
+      let before;
+      if(body.stock_change!==undefined){
+        const change=body.stock_change;
+        if(!change||![change.before,change.after].every(v=>Number.isInteger(v)&&v>=0&&v<=1000000))return fail('Quantidade inválida.');
+        before=change.before;patch.stock=change.after;
+      }
+      let update=sb.from('products').update(patch).eq('id',body.id);
+      if(before!==undefined)update=update.eq('stock',before);
+      const q=await update.select().maybeSingle();
+      if(!q.error&&!q.data)return fail('Estoque mudou. Reabra o produto para conferir.',409);
       if(q.error) throw q.error;
       return send({product:q.data});
     }
