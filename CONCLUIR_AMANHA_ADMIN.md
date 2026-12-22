@@ -1,3 +1,5 @@
+> **Documento histórico.** Para a versão de celular, siga o README.md da raiz e o DEPLOY-CLOUDFLARE.md. As instruções antigas abaixo podem estar desatualizadas.
+
 # ADEGA — o que falta configurar antes de receber pedidos
 
 Site publicado no GitHub pode ser exibido em modo **prévia**, com todos os produtos não fumígenos e suas imagens, sem criar pedidos ou cobrar nada. Essa prévia NÃO é um banco de dados e NÃO dá acesso ao admin.

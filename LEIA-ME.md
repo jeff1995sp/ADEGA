@@ -1,3 +1,5 @@
+> **Documento histórico.** Para a versão de celular, siga o README.md da raiz e o DEPLOY-CLOUDFLARE.md. As instruções antigas abaixo podem estar desatualizadas.
+
 ## NOVO: CARDÁPIO DAS FOTOS + PREÇOS EDITÁVEIS
 
 - **Catálogo organizado:** Cervejas, Doses, Batidas, Caipirinhas, Bebidas prontas, Águas e Refrigerantes, Complementos, Doces e Snacks e, ao final, Tabacaria/acessórios.

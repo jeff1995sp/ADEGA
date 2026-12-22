@@ -1,3 +1,5 @@
+> **Documento histórico.** Para a versão de celular, siga o README.md da raiz e o DEPLOY-CLOUDFLARE.md. As instruções antigas abaixo podem estar desatualizadas.
+
 # Importar a versão da adega no GitHub
 
 **Repositório identificado:** https://github.com/jeff1995sp/ADEGA

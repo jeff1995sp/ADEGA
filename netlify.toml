@@ -27,3 +27,10 @@
   [headers.values]
     X-Content-Type-Options = "nosniff"
     Cache-Control = "no-cache"
+
+
+[[redirects]]
+  from = "/tv"
+  to = "/tv.html"
+  status = 200
+  force = true

@@ -1,52 +1,50 @@
-# Adega Jefferson — Site, catálogo, admin e TV
+# Hora Extra Drinks • Adega Jefferson
 
-Projeto em português (Brasil), com fotos locais dos produtos, categorias, controle de preços, estoque e pedidos.
+Versão para celular de 22/12/2026. Base do projeto jeff1995sp/ADEGA na versão operacao-solo, revisão 4a26c10. O destino principal é o Cloudflare Workers com o banco D1 existente. A pasta ADEGA é a raiz do projeto.
 
-## Publicar o site no Netlify
-1. Acesse https://app.netlify.com/start e entre na sua conta.
-2. Selecione **Importar um repositório Git**, autorize o GitHub e escolha **jeff1995sp/ADEGA**.
-3. Confirme a branch `main` e o arquivo `netlify.toml`: a pasta publicada é `public` e as funções ficam em `netlify/functions`.
-4. Clique para publicar e copie o endereço `https://...netlify.app` gerado pelo Netlify.
-5. Para **pedidos e admin funcionarem**, crie/configure o Supabase, execute o SQL adequado da pasta `sql/` e configure as variáveis `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` e `TV_PASSCODE` **na configuração privada do Netlify**. Nunca envie segredos ao GitHub.
+## Compartilhar pelo celular
 
-Endereços do site após publicar: `/` (catálogo), `/admin.html` (gestão) e `/tv.html` (pedidos na TV).
+1. Abra o endereço HTTPS da loja. Para compartilhar uma categoria específica, toque nela primeiro. Para compartilhar o cardápio completo, toque em Todos.
+2. Toque no ícone de compartilhar ao lado do título da lista. Em telas maiores, ele aparece com a palavra **Enviar**.
+3. Escolha **Copiar link** ou **Enviar pelo WhatsApp**. O link público abre o cardápio sem incluir os dados do pedido.
+4. No painel, abra **Configurações → Links da loja** para copiar os atalhos. Compartilhe com clientes apenas o cardápio e suas categorias.
 
-## Situação dos itens
-- Produtos sem preço ou estoque não podem ser comprados: ficam visíveis como **Indisponível**.
-- O admin permite criar e editar produtos, alterar preços e quantidades, e enviar fotos.
-- Produtos de tabacaria fumígena são para controle **interno** e não são disponibilizados para venda online.
-- Pagamento por Pix/Apple Pay/Google Pay depende de integração real com o provedor e confirmação segura via webhook. Não há cobranças simuladas.
-- Até o Supabase estar configurado, a página pública mostra o catálogo para consulta, mas não registra pedidos nem habilita o admin.
+| Destino | Caminho depois do domínio |
+|---|---|
+| Cardápio | / |
+| Águas e Refrigerantes | /#categoria/aguas-e-refrigerantes |
+| Painel | /admin |
+| Pedidos | /admin#orders |
+| Produtos e estoque | /admin#inventory |
+| Caixa | /admin#cash |
+| Configurações | /admin#settings |
+| TV | /tv |
 
-## Testar antes de abrir pedidos
-```bash
-npm install
-npm run check
-```
+O painel e a TV exigem autenticação. Os links usam o domínio em que a página foi aberta. Copie os links de uso real depois da publicação. Links gerados em localhost funcionam apenas no dispositivo de teste.
 
-**Desenvolvido por Jefferson Felix.**
+## Cadastrar produtos com foto
 
-## Conferência de imagens e atalho administrativo — 23/11/2026
+Em Produtos e estoque, toque em **Novo produto**. Escolha uma foto da galeria ou use a câmera. Confira a prévia, preencha nome, categoria, preço e quantidade. Marque **Ativar produto** para disponibilizá-lo e toque em **Salvar produto**. A opção de maioridade vem marcada por padrão.
 
-- A vitrine não carrega mais automaticamente fotos de sites externos. Imagens classificadas como arte de IA no inventário aparecem como **Foto real pendente**, preservando as fotos enviadas pelo proprietário.
-- A página `/conferir-fotos.html` tenta carregar o catálogo real pela API e, se necessário, usa a prévia local. Permite filtrar pendências e consultar fotos cadastradas.
-- Três cliques rápidos no link **Fazer pedido** do cabeçalho levam para `/admin.html`. Um clique normal continua levando ao catálogo.
-- O login administrativo continua exigindo e-mail e senha validados no Supabase. **Não armazene senhas simples como 2027 no código público** e não confunda o atalho visual com uma autenticação.
-- Os pedidos exigem nome e sobrenome; o administrador vê o nome completo, e a TV passa a receber o nome completo junto ao número do pedido. A validação é feita no servidor.
-- Fotos dos itens fumígenos continuam restritas ao estoque interno. Preços e quantidades não foram alterados nesta revisão.
+O editor aceita JPG, PNG e WebP de até 8 MB. Se o envio falhar após criar o item, o cadastro fica pausado. Tente salvar de novo no mesmo formulário. Use **Editar / foto** para alterar um item e **Fotos em lote** para associar imagens a produtos existentes.
 
-## Login com usuário admin — sem trocar e-mail nem senha do Supabase
+O site e a TV identificam Jefferson Felix como criador. O QR Code da tela de espera aponta para o perfil @jeff1995sp. O botão do WhatsApp inclui o perfil no texto. Copiar link mantém apenas o endereço do cardápio.
 
-O endereço `/admin` permite entrar como `admin` ou com o e-mail e a senha **já existentes** do Supabase. As duas opções continuam independentes. O login com `admin` usa uma senha exclusiva que fica apenas no servidor Netlify.
+## Atualizar a loja existente
 
-Para ativar, abra o Netlify da ADEGA e configure somente a variável `ADEGA_ADMIN_PIN`, com o valor escolhido pelo proprietário, no escopo **Functions**. Não escreva o valor no código nem no GitHub. É recomendada uma senha longa e exclusiva para proteger pedidos, dados pessoais e estoque.
+1. Extraia o ZIP. Abra a pasta ADEGA que contém wrangler.jsonc e package.json. Use Node.js 22 atualizado ou 24. Execute `npm run build` para conferir o projeto.
+2. Confira a conta Cloudflare, o Worker adega-digital e o vínculo DB com o D1 da loja. Faça uma cópia de segurança do banco antes da atualização. Preserve os segredos ADEGA_ADMIN_PIN e TV_PASSCODE no ambiente do Worker. Nenhuma senha de produção acompanha o pacote.
+3. Para publicar manualmente, use `npm run deploy:cloudflare` nessa pasta com o Wrangler autenticado na conta correta. Se a publicação já for automática pelo GitHub, use o fluxo existente com os arquivos da pasta ADEGA na raiz. Publicar somente a pasta public deixa a loja sem a API de pedidos.
+4. Preserve os dados atuais. Não execute a instalação inicial, importação de produtos ou scripts de limpeza no banco da loja. O Worker cria a tabela do modo Solo quando necessário.
+5. Siga a conferência em DEPLOY-CLOUDFLARE.md. Antes de divulgar, verifique endereço, Instagram, preços e estoque com o responsável. O mapa usa o endereço do cardápio, Rua Dourado, 34, Eldorado, Diadema, SP. Teste os links em outro celular.
 
-A função usa a conta já autorizada em `admin_users`, emite uma sessão Supabase para ela e **não modifica o e-mail nem a senha dessa conta**. Se houver mais de um registro em `admin_users`, configure também `ADEGA_ADMIN_USER_ID` com o UUID da conta que deverá ser usada, para não escolher o proprietário errado. Nenhum login é liberado sem conta previamente autorizada.
+## Operação
 
-Depois de salvar as variáveis, faça um novo deploy no Netlify. O acesso antigo por e-mail continuará disponível. O endpoint `/api/admin-login` tem limite de tentativas por IP, mas isso não substitui uma senha forte.
+- Na falta de conexão, o catálogo identifica a consulta e bloqueia novos pedidos até a reconexão.
+- No Cloudflare, dinheiro e cartão são acertados na retirada. O sistema não processa pagamentos online. Tabacaria fica no inventário interno.
+- O modo Solo vale para a equipe conectada ao mesmo banco. O caixa lista hoje e dias anteriores com movimento aberto. Exibe 25 vendas por página e permite exportar o movimento do dia selecionado em CSV.
+- Se o movimento mudar antes de um fechamento, atualize os valores, confira as vendas e confirme de novo.
 
-## Tela de acesso do proprietário (revisão 23/11/2026)
-A página `/admin` agora mostra **somente Usuário** (digite `admin`) e **Senha**. Não existe campo de e-mail no formulário. O acesso com PIN privado só funciona após cadastrar `ADEGA_ADMIN_PIN` em *Netlify > Environment variables* (escopo Functions) e publicar novamente. O e-mail e a senha do usuário Supabase existente não são modificados; a sessão é emitida pelo servidor para uma conta autorizada em `admin_users`. Se a página ainda mostrar “E-mail”, confira a versão implantada no Netlify, pois o GitHub já contém o código novo.
+## Documentação anterior
 
-## Segundo lote de fotografias locais (23/11/2026)
-O arquivo `scripts/fotos_lote2.json` documenta as fontes licenciadas. O importador `scripts/importar_fotos_lote2.py` valida e salva fotografias dentro de `public/imagens/` sem substituir fotos do proprietário. As fotografias de bebidas preparadas ou garrafas isoladas são referências ilustrativas: não representam necessariamente a receita ou tamanho exatos da loja. Se não conseguir uma foto correspondente, o item permanece como foto pendente.
+As notas antigas de importação, estoque inicial e configuração Netlify/Supabase ficam como referência histórica. A integração Netlify é legada e aceita apenas dinheiro. A validação funcional desta entrega foi feita localmente com o Worker e dados de teste. Não houve publicação nem mudança na loja em produção.
