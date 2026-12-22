@@ -1,4 +1,4 @@
-import {photoStatusFor} from './shared.js?v=20261124-auth';
+import {photoStatusFor} from './shared.js?v=20261221';
 export function managementMetrics(products,options,orders,threshold){
  const out=p=>!p.unlimited&&!(p.stock>0);
  const ready=o=>Boolean(o.active&&(o.unlimited||o.stock>0));

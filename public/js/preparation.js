@@ -1,4 +1,4 @@
-import {catalogCategory,isDoseProduct} from './shared.js?v=20261124-auth';
+import {catalogCategory,isDoseProduct} from './shared.js?v=20261221';
 export function preparationSummary(orders){
  const pending=orders.filter(o=>['received','preparing'].includes(o.status)).sort((a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at)||Number(a.order_no)-Number(b.order_no));
  const groups=new Map();let itemCount=0;

@@ -34,7 +34,7 @@ export const photoFallbackFor=p=>{
 export const CATEGORIES=["Todos","Cervejas","Whisky","Gin","Vodka","Batidas","Caipirinhas","Vinhos","Bebidas prontas","Águas e Refrigerantes","Doces e Salgadinhos","Diversos","Bebidas","Águas","Combos","Doces e Balas","Salgadinhos","Doces e Snacks","Complementos","Doses","Tabacaria"];
 export const catalogCategory=p=>p?.category==='Doses'?'Vodka':p?.category==='Headshop'?'Tabacaria':['Doces e Balas','Salgadinhos','Doces e Snacks','Doces e Salgadinhos'].includes(p?.category)?'Doces e Salgadinhos':p?.category;
 export const isStandaloneIce=p=>p?.id==='produto-067'||p?.category==='Complementos'&&photoSlug(p?.name)==='gelo-de-agua';
-export const publicCatalogProduct=p=>!unconfirmedDuplicate(p)&&!isStandaloneIce(p)&&(p?.category!=='Caipirinhas'||['Caipirinha de Limão','Caipirinha de Morango','Caipirinha de cerveja'].includes(p.name));
+export const publicCatalogProduct=p=>catalogCategory(p)!=='Tabacaria'&&!unconfirmedDuplicate(p)&&!isStandaloneIce(p)&&(p?.category!=='Caipirinhas'||['Caipirinha de Limão','Caipirinha de Morango','Caipirinha de cerveja'].includes(p.name));
 export const isDoseProduct=p=>['Whisky','Gin','Vodka','Doses'].includes(p?.category);
 export const productDescription=p=>{
  if(p?.category==='Batidas')return 'Batida de 700 ml. Escolha com ou sem álcool.';
@@ -104,7 +104,7 @@ export async function api(route,body={},opts={}){
   const controller=typeof AbortController==='function'?new AbortController():null;
   const timeout=controller?setTimeout(()=>controller.abort(),opts.timeout||15000):null;
   try{
-    const response=await fetch('/api?route='+encodeURIComponent(route),{method,headers,body:method==='GET'?undefined:JSON.stringify(body),cache:'no-store',...(controller?{signal:controller.signal}:{})});
+    const response=await fetch('/api?route='+encodeURIComponent(route)+(opts.day?'&day='+encodeURIComponent(opts.day):''),{method,headers,body:method==='GET'?undefined:JSON.stringify(body),cache:'no-store',...(controller?{signal:controller.signal}:{})});
     let data;try{data=await response.json();}catch{const e=Error('O servidor não respondeu corretamente (HTTP '+response.status+').');e.status=response.status;throw e;}
     if(!response.ok){const e=Error(data?.error||'Falha de conexão (HTTP '+response.status+').');e.status=response.status;throw e;}
     return data;
