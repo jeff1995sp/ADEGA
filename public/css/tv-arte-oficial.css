@@ -89,3 +89,11 @@ body.tv-reference-ready .tv-flow-notice-active.tv-demand-active .tv-flow-notice{
 .tv-body .tv-flow-notice-active.tv-demand-active .demand-copy b,.tv-body .tv-flow-notice-active.tv-demand-active .tv-flow-copy b{font-size:clamp(8px,.95vw,19px)}
 .tv-body .tv-flow-notice-active.tv-demand-active .demand-copy span,.tv-body .tv-flow-notice-active.tv-demand-active .tv-flow-copy span{font-size:clamp(7px,.72vw,15px)}
 @media(max-width:720px){.tv-body .tv-flow-mark{display:none}.tv-body .tv-flow-heading{max-width:38%}.tv-body .tv-flow-heading strong{white-space:normal}.tv-body .tv-flow-notice-active.tv-demand-active .demand-mark{display:none}.tv-body .tv-flow-notice-active.tv-demand-active .demand-title strong{white-space:normal}.tv-body .tv-flow-notice-active.tv-demand-active .demand-copy span,.tv-body .tv-flow-notice-active.tv-demand-active .tv-flow-copy span{line-height:1.05}}
+
+@media(max-width:720px){
+ .tv-body #activateSound::after{content:"";position:absolute;inset:50% 0 auto;height:44px;transform:translateY(-50%)}
+ .tv-body .tv-developer-credit .hora-developer-contact{position:relative}
+ .tv-body .tv-developer-credit .hora-developer-contact::after{content:"";position:absolute;left:0;right:0;bottom:0;min-height:44px}
+ .tv-body .tv-concept-tools :is(button,summary){min-height:44px!important}
+ .tv-body #tvAuth input{font-size:16px}
+}

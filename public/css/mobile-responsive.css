@@ -218,3 +218,71 @@ body.catalog-body:has(.modal-backdrop.open),body.admin-body:has(.modal-backdrop.
 /* Catalog sections and automatic location indicator, mobile only. */
 .mobile-scroll-section{display:none}
 @media(max-width:800px){body.catalog-body #productGrid .mobile-scroll-section{display:block;grid-column:1/-1;margin:9px 0 1px;padding:6px 0;border-bottom:1px solid #49323b;color:#f5edf1;font-size:.9rem;font-weight:800;line-height:1.35;}body.catalog-body #mobileCategoryTabs .mobile-category-chip.active{background:#b42336;border-color:#e84b5b;color:#fff}}
+
+/* Links públicos, compartilhamento e atalhos de operação. */
+:where(.catalog-body,.admin-body) :is(button,a,input,select,textarea):focus-visible{outline:3px solid #ffbe6e;outline-offset:3px}
+:where(.catalog-body,.admin-body) [hidden]{display:none!important}
+#catalogo{scroll-margin-top:calc(var(--hora-header-height,120px) + 8px)}
+#previewNotice:not([hidden]){background:#33241a;color:#ffe1ae;border:1px solid #81603c;border-radius:14px;padding:14px;font-size:.94rem;line-height:1.45}
+.hora-address{color:inherit;text-decoration:none}
+#shareMenu{display:inline-flex;justify-content:center;align-items:center;gap:7px;min-height:44px;background:#2d1d24;color:#ffecf0;border:1px solid #874056;border-radius:13px;padding:0 14px;font:700 .85rem system-ui;cursor:pointer}
+#shareMenu:active,#storeLinks a:active{background:#872237}
+#shareDialog{margin:auto;background:#1a171d;color:#fff;border:1px solid #70414c;border-radius:20px;padding:22px;max-height:92dvh;width:min(395px,94vw);max-width:94vw;box-sizing:border-box;overflow:auto;box-shadow:0 20px 70px #0009}
+#shareDialog::backdrop{background:#050307ce}
+#shareDialog h2{font-size:1.22rem;overflow-wrap:anywhere;line-height:1.2}
+#shareDialog p,#shareFeedback,.share-panel p{font-size:.94rem;color:#e2d2db;line-height:1.5;margin:12px 0}
+#shareFeedback{display:block;margin-bottom:0;color:#9eeac9}
+#shareDialog .btn,#shareURL{display:flex;justify-content:center;width:100%;min-height:48px;margin-top:10px}
+#shareURL{color:#fff;background:#110f13;border:1px solid #61424e;padding:0 10px;border-radius:12px;font-size:16px}
+#storeLinks>div,#cashPages:not([hidden]){display:flex;align-items:center;gap:8px;justify-content:space-between;padding:9px 0;border-top:1px solid #ffffff1f}
+#storeLinks a{display:flex;align-items:center;color:#ffbac2;font-weight:700;min-height:44px;text-decoration:none}
+#storeLinks button{min-height:44px}
+.cash-date{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-block:12px}
+.cash-date label{font-weight:700}
+#cashDayFilter{flex:1;min-width:150px;max-width:100%;min-height:46px;background:#211e25;border:1px solid #685362;color:#fff;border-radius:10px;padding:8px;font-size:16px}
+#cashCarry:not(:empty){flex-basis:100%;font-size:.89rem;line-height:1.45;color:#ffcd88}
+#cashCarry:empty{display:none}
+#cashPages .btn{min-height:44px;padding:8px 12px}
+#cashTransactions{scroll-margin-top:12px}
+body:has(.modal-backdrop.open),body:has(#shareDialog[open]){overflow:hidden}
+.modal-backdrop.open .modal{overscroll-behavior:contain;scroll-padding:12px}
+@media(max-width:800px){
+ .catalog-body .hora-banner-brand :is(.hora-address,.hora-store-instagram){min-height:44px!important;box-sizing:border-box}
+ .catalog-body .hora-banner-brand .hora-store-instagram{padding-inline:6px!important}
+ .catalog-body .hora-catalog .hora-catalog-heading{display:grid!important;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;margin-block:6px 14px}
+ .catalog-body .hora-catalog .hora-catalog-heading h2{grid-area:1/1;width:fit-content;max-width:100%;padding:6px 8px;font-size:clamp(.83rem,3.85vw,1.06rem);line-height:1.23;overflow-wrap:anywhere}
+ #shareMenu{grid-area:1/2/3/3;min-height:46px;padding-inline:10px}
+ #catalogResultCount{grid-area:2/1;padding-left:7px}
+ .catalog-body #categorySidebar.mobile-open{max-height:min(64dvh,calc(100dvh - var(--hora-header-height,160px) - 26px));overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+ .catalog-body #categorySidebar .mobile-menu-links button,.catalog-body .hora-side-link,.catalog-body .close,.admin-body .close{min-height:44px;min-width:44px}
+ .catalog-body .modal-backdrop.open .modal,.admin-body .modal-backdrop.open .modal{max-height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 22px)!important;overflow-y:auto;overflow-x:hidden;padding-bottom:calc(18px + env(safe-area-inset-bottom,0px))}
+ .catalog-body .modal-head .close,.admin-body .modal-head .close{flex-shrink:0}
+ .catalog-body .modal-head>div,.admin-body .modal-head>div{min-width:0;overflow-wrap:anywhere}
+ .catalog-body .qty button,.catalog-body .checkout-line-actions button{touch-action:manipulation}
+ #checkoutForm .form-field{margin-block:12px}
+ #checkoutForm .pay-option{min-height:58px;cursor:pointer}
+ .admin-body #appScreen .admin-main .admin-toolbar{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px!important;width:100%;margin:0}
+ .admin-body #appScreen .admin-main .admin-toolbar .btn{width:100%!important;min-width:0!important;padding:6px 2px!important;font-size:clamp(.72rem,3.35vw,.87rem)!important;min-height:44px;justify-content:center;white-space:nowrap}
+ .admin-body #appScreen #adminShopState{grid-column:1/-1;justify-self:stretch;justify-content:center;padding:6px 10px;min-height:30px}
+ .admin-body #appScreen .sidebar .side-link{border:1px solid #ffffff13!important;background:#211c22!important;min-height:45px!important;padding:6px 3px!important;font-size:clamp(.72rem,3.35vw,.9rem)!important;border-radius:11px;line-height:1.15}
+ .admin-body #appScreen .sidebar .side-link.active{background:linear-gradient(130deg,#c91f34,#931123)!important;border-color:#f04458!important;color:white!important}
+ .admin-body #appScreen .sidebar .brand{padding-bottom:8px!important;margin-bottom:4px!important}
+ .admin-body #appScreen .admin-top{gap:10px!important;margin-bottom:16px}
+ .admin-body #appScreen .admin-title-wrap .eyebrow{display:none}
+ #appScreen .admin-title-wrap h2{font-size:1.38rem!important;margin-top:0!important}
+ .admin-body :is(.panel,.cash-pro-row,.solo-heading,.cash-archive-row){min-width:0;overflow-wrap:anywhere}
+ .admin-body #orderSelected{scroll-margin-top:8px}
+ .admin-body #storeLinks a{font-size:.96rem}
+ :is(.catalog-body,.admin-body) input:not([type=checkbox],[type=radio],[type=file]),.admin-body select,.catalog-body select,.admin-body textarea{font-size:16px!important}
+ :is(.catalog-body,.admin-body) :is(a,button){touch-action:manipulation}
+}
+@media(max-width:355px){
+ #shareMenu span{display:none}
+ #shareMenu{width:46px}
+ .catalog-body .hora-banner-brand .hora-store-instagram{gap:4px!important;font-size:.63rem!important}
+}
+@media(prefers-reduced-motion:reduce){
+ .catalog-body *, .admin-body *{animation-duration:0.01ms!important;transition-duration:0.01ms!important;scroll-behavior:auto!important}
+}
+
+.catalog-body #modeBanner[hidden]{display:none!important}
