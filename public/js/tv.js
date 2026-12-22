@@ -1,4 +1,4 @@
-import {tvQueue,stablePage,orderVoiceKey} from './order-queue.js?v=1';
+import {tvQueue,stablePage,orderVoiceKey} from './order-queue.js?v=20261222-troca';
 import {api,esc,pad,toast,setBrand} from './shared.js?v=20261221';
 import {wavToMp3} from './tv-audio-codec.js?v=1';
 const $=id=>document.getElementById(id);
@@ -9,7 +9,7 @@ let voicePrefs={female:'',male:''};
 let tvPages={working:[],ready:[]},lastOrders=[],tvSnapshot='',demandActive=false,lastDemandSpeech=null;
 let referenceArtReady=false,artSpotlightKey='';
 function initReferenceArt(){const names=['tv-arte-personagens.png','tv-arte-logo.png','tv-arte-descanso.png'];Promise.all(names.map(name=>new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>im.naturalWidth?resolve():reject();im.onerror=reject;im.src='/img/'+name;}))).then(()=>{referenceArtReady=true;document.body.classList.add('tv-reference-ready');tvPages={working:[],ready:[]};if(started)renderTv(lastOrders);}).catch(()=>{});}
-function renderArtCall(ready){const latest=ready.slice().sort((a,b)=>Date.parse(b.ready_at)-Date.parse(a.ready_at)||Number(b.number)-Number(a.number))[0];const el=$('tvArtCall');el.classList.toggle('hidden',!latest);if(!latest){artSpotlightKey='';return;}const key=orderVoiceKey(latest);if(key===artSpotlightKey)return;artSpotlightKey=key;$('tvArtCallNumber').textContent=pad(latest.number);$('tvArtCallName').textContent=latest.public_name||latest.first_name;el.classList.remove('tv-art-new');void el.offsetWidth;el.classList.add('tv-art-new');}
+function renderArtCall(ready){const latest=ready[0];const el=$('tvArtCall');el.classList.toggle('hidden',!latest);if(!latest){artSpotlightKey='';return;}const key=orderVoiceKey(latest);if(key===artSpotlightKey)return;artSpotlightKey=key;$('tvArtCallNumber').textContent=pad(latest.number);$('tvArtCallName').textContent=latest.public_name||latest.first_name;el.classList.remove('tv-art-new');void el.offsetWidth;el.classList.add('tv-art-new');}
 let idleEnabled=true;try{idleEnabled=localStorage.getItem('adega_tv_idle_v1')!=='off';}catch{}
 function updateIdle(){const active=idleEnabled&&connected&&!demandActive&&retryAt===0&&lastOrders.length===0;$('tvIdle').classList.toggle('hidden',!active);$('tvBoard').classList.toggle('tv-is-idle',active);}
 let voiceMode='auto',localVoicePromise=null,localVoiceReady=false,localAudioUrl='',speechGeneration=0,finishTimer=null;
@@ -127,7 +127,7 @@ function renderTv(orders,rotate=false){
   const markup=selected.length?selected.map(smallTicket).join(''):'<div class="tv-empty"><strong>'+(key==='working'?'Nenhum pedido em andamento.':'Aguardando pedidos prontos.')+'</strong></div>';
   if(el.dataset.markup!==markup){el.innerHTML=markup;el.dataset.markup=markup;}
   el.dataset.count=String(selected.length);el.classList.toggle('tv-dense',selected.length>3);if(referenceArtReady){const cols=selected.length>20?3:selected.length>10?2:1;el.style.setProperty('--tv-art-columns',String(cols));el.style.setProperty('--tv-art-rows',String(Math.max(1,Math.ceil(selected.length/cols))));el.classList.toggle('tv-art-compact',selected.length>6);}
-  $(key==='working'?'tvWorkingCount':'tvReadyCount').textContent=list.length+' no total'+(list.length>selected.length?' · '+selected.length+' por vez':'');
+  $(key==='working'?'tvWorkingCount':'tvReadyCount').textContent=list.length+' no total'+(list.length>selected.length?' · '+'pág. '+(1+Math.floor(list.indexOf(selected[0])/limit))+'/'+Math.ceil(list.length/limit):'');
   el.setAttribute('aria-label',list.length+' pedidos '+(key==='working'?'em andamento':'prontos'));
  }
  if(rotate)return;

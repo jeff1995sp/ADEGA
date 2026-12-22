@@ -1,7 +1,7 @@
-import {orderedQueue,nextOrder,queueSearch,needsPreparation,isQuickOrder,soloQueue,soloEligible} from './order-queue.js?v=3';
+import {orderedQueue,nextOrder,queueSearch,needsPreparation,isQuickOrder,soloQueue,soloEligible} from './order-queue.js?v=20261222-troca';
 import {preparationSummary} from './preparation.js?v=20261221';
 import {managementMetrics} from './admin-central.js?v=20261221';
-import {api,authSave,authRead,authClear,CATEGORIES,fmt,esc,pad,priceParse,toast,setBrand,minutesAgo,labels,stageLabels,photoFor,photoFallbackFor,photoStatusFor,catalogCategory,isStandaloneIce,productDescription,normalizeProduct} from './shared.js?v=20261221';
+import {isDoseProduct,energyMatchesDose,doseUnitPrice,publicCatalogProduct,api,authSave,authRead,authClear,CATEGORIES,fmt,esc,pad,priceParse,toast,setBrand,minutesAgo,labels,stageLabels,photoFor,photoFallbackFor,photoStatusFor,catalogCategory,isStandaloneIce,productDescription,normalizeProduct} from './shared.js?v=20261221';
 const $=id=>document.getElementById(id);
 const photoSlug=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 let cashReport=null,reportAt=0,reportLoading=false;
@@ -35,6 +35,13 @@ async function refreshOrders(quiet=true){
    if(ordersInitialized){for(const order of incoming){if(!knownOrders.has(order.id)){adminAnnounce('Novo pedido recebido de '+order.first_name+'.');toast('Novo pedido: '+order.first_name);}}}
    for(const order of incoming)knownOrders.add(order.id);
    if(knownOrders.size>2000)knownOrders=new Set([...knownOrders].slice(-1000));
+   for(const row of incoming){
+    const before=orders.find(x=>x.id===row.id);
+    if(before?.exchange?.state==='waiting'&&['accepted','declined'].includes(row.exchange?.state)){
+     const message=exchangeBadge(row)+' · '+pad(row.order_no);
+     toast(message);adminAnnounce(message);
+    }
+   }
    ordersInitialized=true;orders=incoming;lastOrdersAt=Date.now();ordersConnectionFailed=false;renderOverview();renderPreparation();
    if(snapshot!==ordersSnapshot||soloMode){ordersSnapshot=snapshot;renderStats();renderOrders();}
    const pending=incoming.filter(o=>o.status==='received').length;
@@ -120,7 +127,7 @@ function renderOrders(){
  const solo=soloQueue(visible);
  root.classList.toggle('solo-active',soloMode);
  const controls=$('soloControls');
- const readyButtons=solo.ready.map(o=>'<button type="button" class="btn btn-secondary solo-pickup" data-solo="pickup" data-pickup-id="'+esc(o.id)+'" aria-pressed="'+(soloView==='pickup'&&selectedOrderId===o.id)+'"><b>#'+pad(o.order_no)+' · '+esc(o.first_name)+'</b><small>'+esc(labels[o.payment_method]||o.payment_method)+' · '+fmt(o.total_cents)+' · '+(paid(o)?'Pago':'Cobrar na retirada')+'</small></button>').join('');
+ const readyButtons=solo.ready.map(o=>'<button type="button" class="btn btn-secondary solo-pickup" data-solo="pickup" data-pickup-id="'+esc(o.id)+'" aria-pressed="'+(soloView==='pickup'&&selectedOrderId===o.id)+'"><b>'+pad(o.order_no)+' · '+esc(o.first_name)+'</b><small>'+esc(labels[o.payment_method]||o.payment_method)+' · '+fmt(o.total_cents)+' · '+(paid(o)?'Pago':'Cobrar na retirada')+'</small></button>').join('');
  if(soloMode){
   if(soloView==='pickup'&&!solo.ready.some(o=>o.id===selectedOrderId)){soloView='prep';selectedOrderId=null;}
   if(soloView==='prep')selectedOrderId=solo.current?.id||null;
@@ -131,7 +138,7 @@ function renderOrders(){
  (ordersConnectionFailed?'<div class="notice danger">Sem conexão. Aguarde a fila atualizar antes de avançar.</div>':'')+
  (solo.working.length>1?'<div class="notice danger">Há mais de um pedido iniciado anteriormente. Conclua os já iniciados antes de abrir novos.</div>':'')+
  (solo.blocked.length?'<div class="notice">'+solo.blocked.length+' pedido(s) aguardando confirmação do pagamento online.</div>':'')+
- (soloView==='pickup'?'<div class="solo-pickups">'+readyButtons+'</div>':'<p class="solo-next">Próximo da fila: '+(solo.next?'#'+pad(solo.next.order_no)+' · '+esc(solo.next.first_name):'Nenhum outro pedido liberado')+'</p>'):'');
+ (soloView==='pickup'?'<div class="solo-pickups">'+readyButtons+'</div>':'<p class="solo-next">Próximo da fila: '+(solo.next?pad(solo.next.order_no)+' · '+esc(solo.next.first_name):'Nenhum outro pedido liberado')+'</p>'):'');
  if(controls.dataset.markup!==soloMarkup){controls.innerHTML=soloMarkup;controls.dataset.markup=soloMarkup;}
  if(initialOrderSelection&&visible.length){selectedOrderId=nextOrder(visible)?.id||null;initialOrderSelection=false;}
  const selected=visible.find(o=>o.id===selectedOrderId);if(!selected)selectedOrderId=null;
@@ -140,7 +147,7 @@ function renderOrders(){
  if($('orderQueueTabs').dataset.markup!==tabs){$('orderQueueTabs').innerHTML=tabs;$('orderQueueTabs').dataset.markup=tabs;}
  const filtered=queueSearch(visible,orderFilter,orderSearch);$('queueNext').disabled=orderFilter==='quick'?!visible.some(isQuickOrder):!visible.length;$('queueNext').textContent=orderFilter==='quick'?'⚡ Próximo pedido rápido':'Selecionar próximo da fila';
  $('orderQueueCount').textContent=filtered.length+' de '+visible.length+' pedidos ativos · ordem de chegada';
- const rows=filtered.map(o=>`<button type="button" data-select-order="${esc(o.id)}" aria-pressed="${o.id===selectedOrderId}" class="queue-ticket queue-${esc(o.status)}"><b>#${pad(o.order_no)}</b><span class="queue-ticket-info"><strong>${esc(o.first_name)} ${esc(o.last_name)}</strong><small>${esc(stageLabels[o.status])} · ${(o.order_items||[]).reduce((n,i)=>n+Number(i.quantity||0),0)} un. · ${fmt(o.total_cents)}</small></span><span class="queue-kind">${o.status==='ready'?'RETIRADA':needsPreparation(o)?'PREPARO':'SEPARAR'}</span></button>`).join('')||'<div class="empty">Nenhum pedido nesta lista.</div>';
+ const rows=filtered.map(o=>`<button type="button" data-select-order="${esc(o.id)}" aria-pressed="${o.id===selectedOrderId}" class="queue-ticket queue-${esc(o.status)}"><b>${pad(o.order_no)}</b><span class="queue-ticket-info"><strong>${esc(o.first_name)} ${esc(o.last_name)}</strong><small>${esc(exchangeBadge(o)||stageLabels[o.status])} · ${(o.order_items||[]).reduce((n,i)=>n+Number(i.quantity||0),0)} un. · ${fmt(o.total_cents)}</small></span><span class="queue-kind">${o.status==='ready'?'RETIRADA':needsPreparation(o)?'PREPARO':'SEPARAR'}</span></button>`).join('')||'<div class="empty">Nenhum pedido nesta lista.</div>';
  const list=$('orderQueueRows');if(list.dataset.markup!==rows){const scroll=list.scrollTop;list.innerHTML=rows;list.dataset.markup=rows;list.scrollTop=scroll;}
  const detail=$('orderSelected');
  const markup=soloMode&&ordersConnectionFailed?'<div class="notice danger">Aguarde a reconexão para operar com segurança.</div>':selected?[selected].map(o=>{const cash=o.payment_method==='cash'
@@ -158,16 +165,84 @@ function renderOrders(){
     const proof=o.payment_method==='pix'?`<div class="notice ${paid(o)?'':'danger'}"><b>CONFERIR COMPROVANTE NA ENTREGA</b><br>${paid(o)?o.receipt_checked?'✓ Comprovante conferido':'Compare o comprovante com a transação confirmada no gateway.':'⚠ Pix pendente: NÃO liberar entrega.'}</div>`:'';
     return `<article class="order-card premium-order order-${esc(o.status)}" data-order-card="${esc(o.id)}" tabindex="-1"><div class="order-top"><div><div class="order-kicker">PEDIDO ${pad(o.order_no)} · ${minutesAgo(o.created_at)}</div><div class="order-name">${esc(o.first_name)} ${esc(o.last_name)}</div></div><div class="order-status-stack"><span class="order-stage">${esc(stageLabels[o.status])}</span>${statusBadge(o)}</div></div>
     ${o.status==='ready'&&Number.isFinite(deadline)?`<div class="notice ${overdue?'danger':''} order-pickup-timer" data-ready-deadline="${deadline}" data-paid="${paid(o)}">${overdue?(paid(o)?'Prazo de retirada excedido · pedido pago: conferir com cliente':'Prazo de 15 minutos excedido · pode cancelar se não retirado'):'Retirada até '+new Date(deadline).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</div>`:''}${o.duplicate_name?'<div class="order-duplicate-warning"><strong>Atenção: nome repetido na fila</strong><span>Confira o número do pedido na TV ou no celular do cliente. Não é necessário digitar código.</span></div>':''}<div class="order-flow" aria-label="Etapas do pedido">${timeline}</div><section class="order-items-panel"><div class="order-items-caption">ITENS DO PEDIDO</div><ul class="order-item-lines order-photo-grid">${allItems(o)||'<li>Sem itens registrados</li>'}</ul><div class="order-payment-line"><div><small>Forma de pagamento</small><strong>${esc(labels[o.payment_method]||o.payment_method)}</strong></div><div><small>Total do pedido</small><b>${fmt(o.total_cents)}</b></div></div></section>${cash}
-    ${proof}<div class="muted-separator"></div>
+    ${exchangePanel(o)}${proof}<div class="muted-separator"></div>
     <div class="order-bottom order-actions">${cardAtPickup?'<span class="small sub">Cobrar na maquininha antes de finalizar.</span>':''}
       
       ${o.payment_method==='pix'&&paid(o)&&!o.receipt_checked?button('📑 Comprovante conferido','receipt',o.id,'','secondary'):''}
-      ${steps}${!paid(o)?button('Cancelar pedido','cancel',o.id,'','danger'):''}</div>
+      ${unresolved(o)?'':steps}${!paid(o)?button('Cancelar pedido','cancel',o.id,'','danger'):''}</div>
     <details class="order-voice-optional"><summary>Voz da TV (opcional) <small>${voice==='male'?'Masculina':voice==='female'?'Feminina':'Padrão · feminina'}</small></summary><p class="tiny sub">Não é necessário escolher uma voz para avançar. A chamada depende do áudio ativado na TV.</p><div class="order-bottom">${button(`${voice==='female'?'✓ ':''}Feminina`,'voice',o.id,'female',voice==='female'?'primary':'secondary')}${button(`${voice==='male'?'✓ ':''}Masculina`,'voice',o.id,'male',voice==='male'?'primary':'secondary')}</div></details>
     </article>`;
   }).join(''):'<div class="empty queue-empty"><strong>'+(soloMode?'Nenhum pedido liberado para preparo':visible.length?'Selecione um pedido na fila':'Nenhum pedido ativo')+'</strong><p>'+(soloMode?'Aguardando novos pedidos ou confirmação de pagamento. Confira as retiradas acima.':visible.length?'Selecione pelo número ou use o botão da fila. Após finalizar, outro pedido não será aberto automaticamente.':'Os novos pedidos aparecerão automaticamente.')+'</p></div>';
  if(detail.dataset.markup!==markup){const opened=detail.querySelector('details[open]')&&detail.querySelector('[data-order-card]')?.dataset.orderCard===selectedOrderId;detail.innerHTML=markup;detail.dataset.markup=markup;if(opened&&detail.querySelector('details'))detail.querySelector('details').open=true;}
 }
+const unresolved=o=>['waiting','declined'].includes(o.exchange?.state);
+const exchangeBadge=o=>({waiting:'Aguardando cliente',declined:'Troca recusada',accepted:'Troca aceita'})[o.exchange?.state]||'';
+function exchangePanel(o){
+ if(!['received','preparing'].includes(o.status)||o.payment_status!=='pending'||!o.order_items?.some(i=>i.line_id))return '';
+ const x=o.exchange;
+ const buttons=(o.order_items||[]).filter(i=>!unresolved(o)||i.line_id===x.line_id).map(i=>
+  `<button type="button" class="btn btn-secondary" data-offer-line="${i.line_id}" data-order-ref="${esc(o.id)}">${x?.state==='declined'?'Sugerir outro':'Item esgotou'} · ${i.quantity}× ${esc(i.product_name)}</button>`).join('');
+ return `<div class="swap-box">${x?`<strong>${exchangeBadge(o)}</strong><span>${x.quantity}× ${esc(x.original)} → ${esc(x.name)}</span>`:''}
+ ${x?.state==='waiting'?'<p>O cliente precisa aceitar a troca para liberar o pedido.</p>':buttons}</div>`;
+}
+function proposeExchange(o,line){
+ if(!line||ordersConnectionFailed||busy)return toast('Atualize a fila antes de continuar.',true);
+ const q=line.quantity,modal=document.createElement('dialog');
+ modal.className='swap-dialog';modal.setAttribute('aria-labelledby','swapHeading');
+ modal.innerHTML=`<form><div class="modal-head"><h2 id="swapHeading">Item esgotado</h2><button type="button" class="close" aria-label="Fechar">×</button></div>
+ <strong>${pad(o.order_no)} · ${esc(o.first_name)} · ${q}× ${esc(line.product_name)}</strong>
+ <label>Oferecer em troca<select required name="replacement"><option value="">Escolha o substituto</option></select></label>
+ <div class="swap-config"></div><p class="swap-summary" role="status"></p>
+ <label class="swap-pause"><input type="checkbox" name="pause" checked> Pausar o item esgotado no cardápio até conferir o estoque.</label>
+ <small>A troca só acontece com a autorização do cliente. A reserva original volta ao saldo ao aceitar ou cancelar com devolução.</small>
+ <p role="alert"></p><button class="btn btn-primary btn-wide" type="submit" disabled>Enviar sugestão ao cliente</button></form>`;
+ document.body.append(modal);
+ const form=modal.querySelector('form'),sel=form.elements.replacement,box=form.querySelector('.swap-config'),send=form.querySelector('[type=submit]'),info=form.querySelector('[role=status]'),error=form.querySelector('[role=alert]');
+ const available=p=>p.active&&(p.unlimited||p.stock>=q);
+ const options=products.filter(p=>p.id!==line.product_id&&publicCatalogProduct(p)&&available(p)&&p.price_cents>0)
+ .sort((a,b)=>Number(b.category===line.category)-Number(a.category===line.category)||a.name.localeCompare(b.name,'pt-BR'));
+ for(const p of options)sel.add(new Option(p.name+' · '+fmt(p.price_cents),p.id));
+ if(!options.length)error.textContent='Sem substitutos disponíveis na quantidade pedida.';
+ let quote=null,submitting=false;
+ function configure(){
+  box.replaceChildren();
+  const p=options.find(v=>v.id===sel.value);
+  function select(name,label,values){
+   const field=document.createElement('label'),input=document.createElement('select');
+   field.textContent=label;input.required=true;input.name=name;input.add(new Option('Escolha uma opção',''));
+   for(const v of values)input.add(new Option(v.name,v.id));
+   field.append(input);box.append(field);
+  }
+  if(p&&isDoseProduct(p)){
+   select('ice','Gelo',drinkOptions.filter(v=>v.option_group==='ice'&&available(v)));
+   select('energy','Energético',drinkOptions.filter(v=>v.option_group==='energy'&&available(v)&&energyMatchesDose(p,v)));
+  }
+  if(p?.category==='Batidas')select('alcohol','Preparo',[{id:'com',name:'Com álcool'},{id:'sem',name:'Sem álcool'}]);
+ }
+ function update(){
+  error.textContent='';quote=null;send.disabled=true;info.textContent='';
+  const p=options.find(v=>v.id===sel.value);if(!p||!form.checkValidity())return;
+  const ice=drinkOptions.find(v=>v.id===form.elements.ice?.value),energy=drinkOptions.find(v=>v.id===form.elements.energy?.value),alcohol=form.elements.alcohol?.value;
+  const name=p.name+(alcohol?' | '+(alcohol==='com'?'Com álcool':'Sem álcool'):'')+(ice?' | Gelo: '+ice.name+' | Energético: '+energy.name:'');
+  const total=o.total_cents+q*(doseUnitPrice(p,energy)-line.unit_price_cents);
+  info.textContent='Total do pedido · '+fmt(o.total_cents)+' → '+fmt(total);
+  if(o.payment_method==='cash'&&o.cash_given_cents<total){error.textContent='O total ultrapassa o dinheiro informado. Escolha outro item.';return;}
+  quote={id:o.id,line_id:line.line_id,product_id:p.id,ice_option_id:ice?.id,energy_option_id:energy?.id,alcohol,total,name,pause:form.elements.pause.checked};
+  send.disabled=false;
+ }
+ form.onchange=e=>{if(e.target===sel)configure();update();};
+ modal.querySelector('.close').onclick=()=>modal.close();
+ modal.oncancel=e=>{if(submitting)e.preventDefault();};modal.onclose=()=>modal.remove();
+ form.onsubmit=async e=>{
+  e.preventDefault();if(!quote||submitting)return;
+  submitting=true;form.inert=true;
+  try{await api('admin-exchange',quote,{admin:true});modal.close();toast('Sugestão enviada. Aguarde o cliente.');}
+  catch(e){error.textContent=e.message;}
+  finally{form.inert=false;submitting=false;await refreshData(true);}
+ };
+ modal.showModal();
+}
+
 function renderInventory(){
   const threshold=shop.low_stock_threshold??5;
   const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
@@ -237,7 +312,7 @@ function renderCashTransactions(){
  $('cashPages').hidden=pages===1;
  $('cashPageLabel').textContent=(cashPage+1)+' de '+pages;
  $('cashPrev').disabled=!cashPage;$('cashNext').disabled=cashPage+1>=pages;
- $('cashTransactions').innerHTML='<p class="cash-pro-result">'+list.length+' vendas encontradas · '+fmt(list.reduce((n,o)=>n+o.total_cents,0))+(r.truncated?' · relatório parcial':'')+'</p>'+ (list.length?list.slice(cashPage*25,cashPage*25+25).map(o=>`<article class="cash-pro-row"><div class="cash-pro-num">#${esc(pad(o.order_no))}</div><div><strong>${esc(o.first_name+' '+o.last_name)}</strong><small>${esc(new Date(o.paid_at).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}))} · ${esc(labels[o.payment_method]||o.payment_method)}</small></div><b>${fmt(o.total_cents)}</b><span class="pill good">Pago</span></article>`).join(''):'<p class="cash-pro-empty">Nenhuma venda encontrada.</p>');
+ $('cashTransactions').innerHTML='<p class="cash-pro-result">'+list.length+' vendas encontradas · '+fmt(list.reduce((n,o)=>n+o.total_cents,0))+(r.truncated?' · relatório parcial':'')+'</p>'+ (list.length?list.slice(cashPage*25,cashPage*25+25).map(o=>`<article class="cash-pro-row"><div class="cash-pro-num">${esc(pad(o.order_no))}</div><div><strong>${esc(o.first_name+' '+o.last_name)}</strong><small>${esc(new Date(o.paid_at).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}))} · ${esc(labels[o.payment_method]||o.payment_method)}</small></div><b>${fmt(o.total_cents)}</b><span class="pill good">Pago</span></article>`).join(''):'<p class="cash-pro-empty">Nenhuma venda encontrada.</p>');
 }
 function renderCash(){
   if(!cashReport){
@@ -361,9 +436,9 @@ function renderPreparation(){
  const fresh=$('preparationFreshness');
  fresh.textContent=ordersConnectionFailed?'Conexão instável. Aguarde reconectar antes de preparar.':!lastOrdersAt?'Aguardando fila do servidor…':'Atualizado às '+new Date(lastOrdersAt).toLocaleTimeString('pt-BR')+' • atualização a cada 3 segundos';
  if(!lastOrdersAt||ordersConnectionFailed){$('preparationOrderCount').textContent='—';$('preparationItemCount').textContent='—';$('preparationGroups').innerHTML='<div class="empty">Aguardando conexão segura com a fila.</div>';preparationMarkupKey='';return;}
- const s=preparationSummary(orders),key=JSON.stringify(s);if(key===preparationMarkupKey)return;preparationMarkupKey=key;
+ const s=preparationSummary(orders.filter(o=>!unresolved(o))),key=JSON.stringify(s);if(key===preparationMarkupKey)return;preparationMarkupKey=key;
  $('preparationOrderCount').textContent=s.orderCount;$('preparationItemCount').textContent=s.itemCount;
- const section=(rows,title,sub)=>'<section class="preparation-section"><header><div><h3>'+esc(title)+'</h3><p>'+esc(sub)+'</p></div><b>'+rows.reduce((n,r)=>n+r.quantity,0)+' un.</b></header>'+(rows.length?rows.map(g=>'<article class="preparation-row"><div class="preparation-row-top"><div><small>'+esc(g.category||'Conferir categoria')+'</small><h4>'+esc(g.name)+'</h4></div><strong>'+g.quantity+'×</strong></div><div class="preparation-allocations">'+g.orders.map(o=>'<button type="button" data-preparation-order="'+esc(o.id)+'" class="preparation-ticket"><b>#'+esc(pad(o.number))+'</b><span>'+esc(o.name)+'</span><small>'+esc(stageLabels[o.status]||o.status)+'</small><strong>'+o.quantity+'×</strong></button>').join('')+'</div></article>').join(''):'<p class="empty">Nenhum item nesta seção.</p>')+'</section>';
+ const section=(rows,title,sub)=>'<section class="preparation-section"><header><div><h3>'+esc(title)+'</h3><p>'+esc(sub)+'</p></div><b>'+rows.reduce((n,r)=>n+r.quantity,0)+' un.</b></header>'+(rows.length?rows.map(g=>'<article class="preparation-row"><div class="preparation-row-top"><div><small>'+esc(g.category||'Conferir categoria')+'</small><h4>'+esc(g.name)+'</h4></div><strong>'+g.quantity+'×</strong></div><div class="preparation-allocations">'+g.orders.map(o=>'<button type="button" data-preparation-order="'+esc(o.id)+'" class="preparation-ticket"><b>'+esc(pad(o.number))+'</b><span>'+esc(o.name)+'</span><small>'+esc(stageLabels[o.status]||o.status)+'</small><strong>'+o.quantity+'×</strong></button>').join('')+'</div></article>').join(''):'<p class="empty">Nenhum item nesta seção.</p>')+'</section>';
  $('preparationGroups').innerHTML=s.orderCount?section(s.sections.prepare,'Preparar','Doses, batidas e caipirinhas; respeite cada combinação.')+section(s.sections.separate,'Separar','Cervejas, refrigerantes, doces e demais produtos.')+(s.sections.review.length?section(s.sections.review,'Conferir','Itens sem categoria confirmada.'):''):'<div class="empty">Nenhum pedido em andamento. Os pedidos prontos ficam na fila de retirada.</div>';
 }
 
@@ -573,10 +648,10 @@ async function performAction(btn){
   else if(action==='finishcash'||action==='finishcard'){
     const order=orders.find(o=>o.id===id);if(!order||order.status!=='ready'||order.payment_method!==(action==='finishcard'?'card':'cash'))return toast('Pedido não está pronto para finalizar.',true);
     const ageNeeded=order.age_required&&!order.age_checked;
-    if(!confirm('Pedido #'+pad(order.order_no)+' — '+order.first_name+' '+order.last_name+'\nConfirme que o pedido foi entregue e o pagamento de '+fmt(order.total_cents)+' foi recebido.'+(ageNeeded?'\nDocumento conferido: cliente tem 18 anos ou mais.':'')))return;
+    if(!confirm('Pedido '+pad(order.order_no)+' — '+order.first_name+' '+order.last_name+'\nConfirme que o pedido foi entregue e o pagamento de '+fmt(order.total_cents)+' foi recebido.'+(ageNeeded?'\nDocumento conferido: cliente tem 18 anos ou mais.':'')))return;
     route='admin-order-action';body={id,action:action==='finishcard'?'finishcard':'finishcash',received:true,age_confirmed:ageNeeded};
   }
-  if(action==='status'&&value==='ready'){const o=orders.find(x=>x.id===id);if(!o||!['received','preparing'].includes(o.status))return toast('Pedido já atualizado.',true);if(!confirm('Pedido #'+pad(o.order_no)+' — '+o.first_name+' '+o.last_name+'\nTodos os itens estão separados ou preparados? A TV chamará este pedido.'))return;}
+  if(action==='status'&&value==='ready'){const o=orders.find(x=>x.id===id);if(!o||!['received','preparing'].includes(o.status))return toast('Pedido já atualizado.',true);if(!confirm('Pedido '+pad(o.order_no)+' — '+o.first_name+' '+o.last_name+'\nTodos os itens estão separados ou preparados? A TV chamará este pedido.'))return;}
  if(action==='cancel'&&!confirm('Cancelar este pedido? Esta operação encerra o atendimento.'))return;
   if(action==='paid'&&!confirm('O valor realmente foi recebido em dinheiro ou na maquininha?'))return;
   if(action==='age'&&!confirm('Você conferiu o documento e confirmou que a pessoa tem 18 anos ou mais?'))return;
@@ -735,7 +810,13 @@ async function start(){
   $('editCategory').innerHTML='<option value="" disabled>Escolha a categoria</option>'+CATEGORIES.slice(1).filter(c=>!['Doces e Balas','Salgadinhos','Doces e Snacks','Complementos','Doses'].includes(c)).map(c=>`<option>${esc(c)}</option>`).join('');
   $('auditRefresh').onclick=()=>loadAudit();$('auditFilter').onchange=()=>loadAudit();$('auditMore').onclick=()=>loadAudit(true);
   document.querySelectorAll('.side-link').forEach(b=>b.addEventListener('click',()=>{setTab(b.dataset.tab);if(matchMedia('(max-width:800px)').matches)window.scrollTo(0,0);}));
-  $('ordersList').addEventListener('click',e=>{const b=e.target.closest('button[data-action]');if(b)performAction(b);});
+  $('ordersList').addEventListener('click',e=>{
+   const offer=e.target.closest('[data-offer-line]');
+   if(offer){
+    const order=orders.find(o=>o.id===offer.dataset.orderRef);
+    return proposeExchange(order,order?.order_items.find(i=>i.line_id===Number(offer.dataset.offerLine)));
+   }
+   const b=e.target.closest('button[data-action]');if(b)performAction(b);});
   $('inventoryList').addEventListener('click',e=>{const b=e.target.closest('button[data-action]');if(b)performAction(b);});
   $('inventoryFilters').addEventListener('click',e=>{const btn=e.target.closest('[data-inventory-filter]');if(!btn)return;inventoryFilter=btn.dataset.inventoryFilter;document.querySelectorAll('.side-link').forEach(el=>el.classList.toggle('active',el.dataset.tab===(inventoryFilter==='Tabacaria'?'tabacaria':'inventory')));$('pageTitle').textContent=inventoryFilter==='Tabacaria'?'Tabacaria':'Produtos e estoque';renderInventory();});
   $('newProduct').onclick=()=>productModal(null);

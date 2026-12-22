@@ -413,6 +413,8 @@ function showCheckout(direct=false){
   $('payWarning').textContent='Pagamento na retirada.';
   $('cashField').classList.remove('hidden');
   refreshCash();updatePickupNotice();
+  if(!supportsPush()||Notification.permission==='denied')notificationText('Sem avisos no aparelho. Acompanhe a troca e a retirada na tela do pedido.');
+  else if(!pushSubscription||Notification.permission!=='granted')notificationText('Ative avisos de troca e retirada ou acompanhe o pedido nesta tela.');
   open('cartModal');checkoutMode(direct===true);
 }
 function updateCashPreview(){
@@ -453,7 +455,7 @@ async function submitOrder(event){
     let pending;try{pending=JSON.parse(sessionStorage.getItem(key)||'null');}catch{}
     if(pending&&pending.fingerprint!==fingerprint){
       const recovered=await api('recover-order',{request_id:pending.id});
-      if(recovered.order){trackingFinished=false;currentOrder={id:recovered.order.id,token:recovered.order.token,number:recovered.order.number};localStorage.setItem('adega_my_order_v1',JSON.stringify(currentOrder));sessionStorage.removeItem(key);cart.clear();close('cartModal');renderProducts();await loadTracking();open('trackingModal');$('trackBtn')?.classList.remove('hidden');return toast('Seu pedido anterior já foi registrado. Confira o acompanhamento.');}
+      if(recovered.order){trackingFinished=false;currentOrder={id:recovered.order.id,token:recovered.order.token,number:recovered.order.number};rememberOrder(currentOrder);sessionStorage.removeItem(key);cart.clear();close('cartModal');renderProducts();await loadTracking();open('trackingModal');$('trackBtn')?.classList.remove('hidden');return toast('Seu pedido anterior já foi registrado. Confira o acompanhamento.');}
       if(Date.now()-pending.at<30000)return toast('Aguarde a confirmação do pedido anterior antes de alterar o carrinho.',true);
     }
     let position;
@@ -469,7 +471,7 @@ async function submitOrder(event){
     sessionStorage.removeItem(key);
     trackingFinished=false;repeatOrderData=null;updateRepeatButton();
     currentOrder={id:d.order.id,token:d.order.token,number:d.order.number};pushLast=0;void bindNotifications();
-    localStorage.setItem('adega_my_order_v1',JSON.stringify(currentOrder));
+    rememberOrder(currentOrder);
     cart.clear();close('cartModal');renderProducts();await loadTracking();open('trackingModal');toast('Pedido recebido pela adega!');
     $('trackBtn')?.classList.remove('hidden');
   }catch(e){if(shop.location_required||/localização|proximidade|GPS|área de retirada/i.test(e.message))updatePickupNotice(e.message);toast(e.message,true);}finally{working=false;button.disabled=false;button.textContent='Confirmar pedido →';void loadCatalog();}
@@ -513,36 +515,85 @@ function maybePromptReview(order){
  reviewPrompted=order.id;open('trackingModal');
 }
 function orderMessage(name,status){const messages={received:'recebemos seu pedido!',preparing:'seu pedido está sendo preparado.',ready:'seu pedido está pronto! Aguarde a entrega no portão.',delivered:'seu pedido foi entregue. Obrigado!',cancelled:'seu pedido foi cancelado.'};return name+', '+(messages[status]||'acompanhe seu pedido.');}
+let replying=false,noticedOffer='',trackingMarkup='';
+function rememberOrder(o){
+ try{
+  localStorage.setItem('adega_my_order_v1',JSON.stringify(o));
+  const last=JSON.parse(localStorage.getItem('adega_recent_orders')||'[]');
+  localStorage.setItem('adega_recent_orders',JSON.stringify([o,...last.filter(r=>r.id!==o.id)].slice(0,12)));
+ }catch{}
+}
+function exchangeQuestion(o){
+ const x=o.exchange;if(!x)return '';
+ if(x.state==='accepted')return `<section class="swap-box" role="status"><strong>Troca confirmada</strong><span>${x.quantity}× ${esc(x.name)} · Total ${fmt(o.total_cents)}</span></section>`;
+ if(x.state==='declined')return '<section class="swap-box" role="status"><strong>Troca recusada</strong>Avisamos a adega. Aguarde outra sugestão ou fale com o atendimento.</section>';
+ return `<section class="swap-box" role="region" aria-label="Proposta de troca">
+ <strong>Este item esgotou. Deseja trocar por outro?</strong>
+ <span>${x.quantity}× ${esc(x.original)} · ${fmt(x.old_unit*x.quantity)}</span>
+ <b>Trocar por ${x.quantity}× ${esc(x.name)} · ${fmt(x.unit*x.quantity)}</b>
+ <span>Total do pedido · ${fmt(x.previous)} → ${fmt(x.total)}</span>
+ ${x.age?'<small>Exige conferência de maioridade na entrega.</small>':''}
+ <button class="btn btn-primary" type="button" data-answer="accept" data-offer="${esc(x.offer_id)}">Aceitar troca · ${fmt(x.total)}</button>
+ <button class="btn btn-secondary" type="button" data-answer="decline" data-offer="${esc(x.offer_id)}">Recusar e pedir outra opção</button>
+ <span role="alert" id="swapProblem"></span></section>`;
+}
+async function replyExchange(btn){
+ if(!currentOrder||replying)return;
+ const answer=btn.dataset.answer;
+ if(!confirm(answer==='accept'?'Confirmar a troca pelo novo total exibido?':'Recusar esta sugestão e avisar a adega?'))return;
+ replying=true;
+ const data={id:currentOrder.id,token:currentOrder.token,answer,offer_id:btn.dataset.offer};
+ const buttons=[...$('trackingContent').querySelectorAll('[data-answer]')];
+ buttons.forEach(b=>b.disabled=true);
+ try{
+  await api('answer-exchange',data);toast(answer==='accept'?'Troca confirmada.':'A adega foi avisada.');
+  trackingMarkup='';
+ }catch(error){if($('swapProblem'))$('swapProblem').textContent=error.message;toast(error.message,true);}
+ finally{replying=false;buttons.forEach(b=>b.disabled=false);await loadTracking();void loadCatalog();}
+}
+
 async function loadTracking(){
-  if(!currentOrder||trackingBusy||reviewSubmitting||customerCancelBusy)return;
+  if(!currentOrder||replying||trackingBusy||reviewSubmitting||customerCancelBusy)return;
   const trackingId=currentOrder.id;
   trackingBusy=true;
   try{
     const {order,high_demand}=await api('track',{id:currentOrder.id,token:currentOrder.token});
-    if(currentOrder?.id!==trackingId)return;
+    if(currentOrder?.id!==trackingId||replying)return;
     trackingFinished=['delivered','cancelled'].includes(order.status);repeatOrderData=canRepeat(order)?order:null;updateRepeatButton();
     $('trackBtn').classList.toggle('review-pending',order.status==='delivered'&&order.payment_status==='paid'&&!order.reviewed);
     const instructions=order.payment_status==='paid'?'Pagamento confirmado.':order.payment_method==='cash'?'Pagamento em dinheiro na retirada.':order.payment_method==='card'?'Pagamento na maquininha, na retirada.':'Aguardando confirmação do pagamento pelo provedor.';
     const steps=['received','preparing','ready','delivered'];let current=steps.indexOf(order.status);
-    $('trackingContent').innerHTML=`<div class="track premium-track track-${esc(order.status)}"><div class="track-reference"><span>SEU PEDIDO · RETIRADA NO PORTÃO</span><b class="track-order-number">#${esc(pad(order.order_no))}</b></div><div class="track-person">${esc(order.first_name)} ${esc(order.last_name)}</div><div class="track-status"><span class="track-status-dot"></span>${esc(stageLabels[order.status]||order.status)}</div><h3 class="track-message">${esc(orderMessage(order.first_name,order.status))}</h3>${high_demand===true&&['received','preparing'].includes(order.status)?'<div class="customer-demand-notice" role="status"><strong>⚡ ALTA DEMANDA — O movimento tá intenso!</strong><span>Seu pedido pode demorar um pouco mais que o previsto. Obrigado pela paciência e pela preferência!</span></div>':''}<div class="track-timeline" aria-label="Etapas do pedido">${steps.map((s,n)=>`<div class="track-stage ${n===current?'current':n<current?'done':''}"><span class="track-stage-point">${n<current?'✓':n+1}</span><span>${esc(stageLabels[s])}</span></div>`).join('')}</div><div class="track-payment"><span>${esc(instructions)}</span><strong>${fmt(order.total_cents)}</strong></div><p class="small sub">Quando estiver pronto, retire no portão em até 15 minutos. Depois desse prazo, o pedido não retirado poderá ser cancelado. Se houver nomes iguais, basta informar o número do pedido.</p>${order.status==='ready'&&order.ready_at?`<div class="notice">Retire até ${esc(new Date(Date.parse(order.ready_at)+900000).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}))}.</div>`:''}${order.status==='received'&&order.payment_status==='pending'?'<div class="notice"><p class="small">Você pode cancelar enquanto a adega ainda não iniciou o preparo.</p><button type="button" class="btn btn-danger btn-wide" id="customerCancelOrder">Cancelar meu pedido</button></div>':order.status==='preparing'||order.status==='ready'?'<p class="small sub">O preparo já começou. Se precisar cancelar, fale com o atendente.</p>':''}${repeatOrderData?'<button type="button" class="btn btn-primary btn-wide" id="repeatFromTracking">↻ Repetir este pedido</button>':''}${reviewPanel(order)}</div>`;
+    const markup=`<div class="track premium-track track-${esc(order.status)}"><div class="track-reference"><span>SEU PEDIDO · RETIRADA NO PORTÃO</span><b class="track-order-number">${esc(pad(order.order_no))}</b></div>${exchangeQuestion(order)}<div class="track-person">${esc(order.first_name)} ${esc(order.last_name)}</div><div class="track-status"><span class="track-status-dot"></span>${esc(stageLabels[order.status]||order.status)}</div><h3 class="track-message">${esc(orderMessage(order.first_name,order.status))}</h3>${high_demand===true&&['received','preparing'].includes(order.status)?'<div class="customer-demand-notice" role="status"><strong>⚡ ALTA DEMANDA — O movimento tá intenso!</strong><span>Seu pedido pode demorar um pouco mais que o previsto. Obrigado pela paciência e pela preferência!</span></div>':''}<div class="track-timeline" aria-label="Etapas do pedido">${steps.map((s,n)=>`<div class="track-stage ${n===current?'current':n<current?'done':''}"><span class="track-stage-point">${n<current?'✓':n+1}</span><span>${esc(stageLabels[s])}</span></div>`).join('')}</div><div class="track-payment"><span>${esc(instructions)}</span><strong>${fmt(order.total_cents)}</strong></div><p class="small sub">Quando estiver pronto, retire no portão em até 15 minutos. Depois desse prazo, o pedido não retirado poderá ser cancelado. Se houver nomes iguais, basta informar o número do pedido.</p>${order.status==='ready'&&order.ready_at?`<div class="notice">Retire até ${esc(new Date(Date.parse(order.ready_at)+900000).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}))}.</div>`:''}${order.status==='received'&&order.payment_status==='pending'?'<div class="notice"><p class="small">Você pode cancelar enquanto a adega ainda não iniciou o preparo.</p><button type="button" class="btn btn-danger btn-wide" id="customerCancelOrder">Cancelar meu pedido</button></div>':order.status==='preparing'||order.status==='ready'?'<p class="small sub">O preparo já começou. Se precisar cancelar, fale com o atendente.</p>':''}${repeatOrderData?'<button type="button" class="btn btn-primary btn-wide" id="repeatFromTracking">↻ Repetir este pedido</button>':''}${reviewPanel(order)}</div>`;
+    if(markup!==trackingMarkup){
+     $('trackingContent').innerHTML=markup;trackingMarkup=markup;
+    }
+    if(order.exchange?.state==='waiting'&&noticedOffer!==order.exchange.offer_id){
+     noticedOffer=order.exchange.offer_id;open('trackingModal');
+     $('trackingModal').querySelector('.modal').scrollTop=0;
+     toast('Um item esgotou. Confira a sugestão de troca.');
+    }
     if(order.status==='ready'){let seen=false;const key='adega_ready_seen_'+trackingId;try{seen=localStorage.getItem(key)==='1';if(!seen)localStorage.setItem(key,'1');}catch{seen=readyNoticeId===trackingId;}if(!seen){readyNoticeId=trackingId;toast('Seu pedido está pronto! Retire no portão em até 15 minutos.');}}
     void bindNotifications();maybePromptReview(order);
-  }catch(e){$('trackingContent').innerHTML=`<p class="notice danger">${esc(e.message)}</p>`;}finally{trackingBusy=false;}
+  }catch(e){trackingMarkup='';$('trackingContent').innerHTML=`<p class="notice danger">${esc(e.message)}</p>`;}finally{trackingBusy=false;}
 }
 let pushRegistration=null,pushKey=null,pushSubscription=null,pushBound='',pushBinding=false,pushLast=0,readyNoticeId='';
 const supportsPush=()=>window.isSecureContext&&'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
-const notificationText=s=>{$('entryNotifyText').textContent=s;};
+const notificationText=s=>{
+ $('entryNotifyText').textContent=s;
+ $('alertCopy').textContent=s;
+ $('checkoutNotify').hidden=!supportsPush()||Notification.permission==='denied'||!!(pushSubscription&&Notification.permission==='granted');
+};
 let notificationIsPrepared=false;
 function notificationPrepared(){
  notificationIsPrepared=true;
- notificationText('Avisos autorizados. Serão vinculados ao seu pedido.');
+ notificationText('Avisos de troca e retirada ativados.');
  $('entryNotify').classList.add('hidden');
  $('entryNotify').closest('.entry-permissions-row')?.classList.add('hidden');
  if(!shop.location_required||locationOptIn)dismissEntryPermissions();
  pushLast=0;void bindNotifications();
 }
 async function initNotifications(){
- const b=$('entryNotify');if(!supportsPush()){notificationText('No iPhone, adicione o site à Tela de Início e abra por lá. Se não for compatível, acompanhe pela TV.');return;}
+ const b=$('entryNotify');if(!supportsPush()){notificationText('No iPhone, adicione o site à Tela de Início e abra por lá. Você pode acompanhar a troca nesta tela.');return;}
  try{
   const [k,reg]=await Promise.all([api('push-key',null,{method:'GET'}),navigator.serviceWorker.register('/pedido-sw.js',{scope:'/'})]);
   pushRegistration=reg.active?reg:await navigator.serviceWorker.ready;
@@ -551,11 +602,12 @@ async function initNotifications(){
   const savedKey=pushSubscription?.options?.applicationServerKey;
   if(savedKey){const bytes=new Uint8Array(savedKey);if(bytes.length!==pushKey.length||bytes.some((v,i)=>v!==pushKey[i])){await pushSubscription.unsubscribe();pushSubscription=null;}}
   if(Notification.permission==='granted'&&pushSubscription){notificationPrepared();}
-  else if(Notification.permission==='denied'){notificationText('Notificações bloqueadas. Altere nas permissões do navegador ou acompanhe pela TV.');}
-  else {b.disabled=false;notificationText('Ative os avisos para receber a chamada do seu pedido.');}
- }catch{notificationText('Não foi possível preparar avisos. Tente novamente ou acompanhe pela TV.');b.disabled=false;}
+  else if(Notification.permission==='denied'){notificationText('Notificações bloqueadas. Altere nas permissões do navegador ou acompanhe pela tela do pedido.');}
+  else {b.disabled=false;notificationText('Receba avisos de troca e retirada. Sem permissão, acompanhe o pedido nesta tela.');}
+ }catch{notificationText('Não foi possível preparar avisos. Tente novamente ou acompanhe pela tela do pedido.');b.disabled=false;}
 }
 async function enableNotifications(){
+ if(!supportsPush()){notificationText('Acompanhe as trocas e a retirada pela tela do pedido.');return;}
  const b=$('entryNotify');b.disabled=true;
  try{
   if(!pushRegistration||!pushKey){await initNotifications();if(!pushRegistration||!pushKey)throw Error('Avisos indisponíveis');}
@@ -563,13 +615,13 @@ async function enableNotifications(){
   if(Notification.permission!=='granted')throw Error('Permissão não concedida');
   pushSubscription=await pushRegistration.pushManager.getSubscription()||await pushRegistration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushKey});
   pushBound='';notificationPrepared();
- }catch{notificationText('Não foi possível ativar o aviso. Tente novamente ou acompanhe pela TV.');b.disabled=Notification.permission==='denied';}
+ }catch{notificationText('Não foi possível ativar o aviso. Tente novamente ou acompanhe pela tela do pedido.');b.disabled=Notification.permission==='denied';}
 }
 async function bindNotifications(){
  if(!currentOrder||trackingFinished||!pushSubscription||Notification.permission!=='granted'||pushBinding||pushBound===currentOrder.id||Date.now()-pushLast<10000)return;
  const o=currentOrder;pushBinding=true;pushLast=Date.now();
  try{const r=await api('order-push',{id:o.id,token:o.token,subscription:pushSubscription.toJSON()});if(r.registered){pushBound=o.id;notificationText('Avisos vinculados ao seu pedido.');}}
- catch{notificationText('Não foi possível vincular aviso. Acompanhe pela TV.');}
+ catch{notificationText('Não foi possível vincular aviso. Acompanhe pela tela do pedido.');}
  finally{pushBinding=false;}
 }
 
@@ -598,6 +650,10 @@ function syncChoiceCards(){
 function start(){
   $('entryLocation').onclick=checkEntryLocation;$('entryPermissionsDismiss').onclick=dismissEntryPermissions;
   $('entryNotify').onclick=enableNotifications;
+  $('checkoutNotify').onclick=async()=>{
+   $('checkoutNotify').disabled=true;
+   try{await enableNotifications();}finally{$('checkoutNotify').disabled=false;}
+  };
   const header=document.querySelector('.hora-nav');
   const hideMenu=()=>{
     $('categorySidebar').classList.remove('mobile-open');
@@ -665,7 +721,9 @@ function start(){
   $('headerCart').addEventListener('animationend',()=> $('headerCart').classList.remove('cart-attention'));
   $('moreReviews').onclick=()=>{reviewExpanded=!reviewExpanded;renderPublicReviews();};
   $('repeatLastOrder').onclick=repeatLastOrder;
-   $('trackingContent').addEventListener('click',async e=>{if(e.target.closest('#repeatFromTracking')){void repeatLastOrder();return;}
+   $('trackingContent').addEventListener('click',async e=>{
+   const answer=e.target.closest('[data-answer]');if(answer)return replyExchange(answer);
+   if(e.target.closest('#repeatFromTracking')){void repeatLastOrder();return;}
    const btn=e.target.closest('#customerCancelOrder');if(!btn||!currentOrder||customerCancelBusy)return;
    if(!confirm('Cancelar este pedido? Os itens serão liberados para outros clientes.'))return;
    const order=currentOrder;customerCancelBusy=true;btn.disabled=true;
@@ -765,9 +823,12 @@ function start(){
     $('entryNameStep').classList.add('hidden');
   }
   try{currentOrder=JSON.parse(localStorage.getItem('adega_my_order_v1')||'null');}catch{}
+  const orderRef=new URLSearchParams(location.search).get('ref');
+  if(orderRef)try{currentOrder=JSON.parse(localStorage.getItem('adega_recent_orders')||'[]').find(o=>o.id===orderRef)||(currentOrder?.id===orderRef?currentOrder:null);}catch{}
+  if(orderRef&&!currentOrder)toast('Abra o pedido no aparelho usado para comprar.',true);
   if(currentOrder){$('trackBtn')?.classList.remove('hidden');loadTracking();if(new URLSearchParams(location.search).get('pedido')==='1')open('trackingModal');}
   $('trackBtn')?.addEventListener('click',()=>{if(!currentOrder)return toast('Você ainda não possui pedido neste dispositivo.');loadTracking();open('trackingModal');});
-  (async()=>{try{const pending=JSON.parse(sessionStorage.getItem('adega_pending_request_v2')||'null');if(pending?.id){const d=await api('recover-order',{request_id:pending.id});if(d.order){trackingFinished=false;currentOrder={id:d.order.id,token:d.order.token,number:d.order.number};localStorage.setItem('adega_my_order_v1',JSON.stringify(currentOrder));sessionStorage.removeItem('adega_pending_request_v2');$('trackBtn')?.classList.remove('hidden');await loadTracking();open('trackingModal');}}}catch{}})();
+  (async()=>{try{const pending=JSON.parse(sessionStorage.getItem('adega_pending_request_v2')||'null');if(pending?.id){const d=await api('recover-order',{request_id:pending.id});if(d.order){trackingFinished=false;currentOrder={id:d.order.id,token:d.order.token,number:d.order.number};rememberOrder(currentOrder);sessionStorage.removeItem('adega_pending_request_v2');$('trackBtn')?.classList.remove('hidden');await loadTracking();open('trackingModal');}}}catch{}})();
   loadCatalog();loadReviews();
   setInterval(()=>{if(!document.hidden)loadReviews();},60000);
   setInterval(()=>{if(!document.hidden)loadCatalog();},12000);
