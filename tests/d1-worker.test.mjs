@@ -46,9 +46,9 @@ test('D1: login, sessões revogáveis, catálogo e pedidos fechados por padrão'
  assert.equal((await f.call('login',{username:'admin',password:'wrong'})).status,401);
  const t=await login(f);
  const pubCatalog=(await f.call('catalog')).data.products;
- assert.ok(pubCatalog.some(p=>p.id==='interno-864'&&p.category==='Tabacaria'));
- assert.ok(pubCatalog.some(p=>p.id==='interno-878'&&p.price_cents===200));
- assert.ok(pubCatalog.some(p=>p.id==='interno-885'&&p.price_cents===300));
+ assert.ok(!pubCatalog.some(p=>p.category==='Tabacaria'));
+ assert.ok(!pubCatalog.some(p=>p.id==='interno-878'&&p.price_cents===200));
+ assert.ok(!pubCatalog.some(p=>p.id==='interno-885'&&p.price_cents===300));
  const internal=(await f.call('admin-catalog',undefined,t)).data.products;assert.ok(internal.some(p=>p.id==='interno-877'));assert.equal(internal.find(p=>p.id==='interno-864').stock,10);assert.equal(internal.find(p=>p.id==='interno-864').price_cents,500);
  assert.equal((await f.call('create-order',payload())).status,409);
  assert.equal((await f.call('admin-logout',{},t)).status,200);
@@ -235,13 +235,13 @@ test('D1: preço Ninho Trufado atualizado uma vez, caipirinha de cerveja visíve
  assert.equal(f.sql.prepare("SELECT stock FROM products WHERE id='produto-024'").get().stock,5);
 });
 
-test('D1: tabacaria aparece no admin e na vitrine, importação única sem sobrescrever estoque',async()=>{const f=setup(),token=await login(f);const first=await f.call('admin-catalog',undefined,token);assert.equal(first.status,200);assert.ok(first.data.products.some(p=>p.id==='interno-877'&&p.category==='Tabacaria'&&p.stock===0&&!p.active));f.sql.exec("UPDATE products SET stock=4,price_cents=500 WHERE id='interno-877'");const again=await f.call('admin-catalog',undefined,token);assert.equal(again.data.products.find(p=>p.id==='interno-877').stock,4);assert.equal(again.data.products.find(p=>p.id==='interno-877').price_cents,500);assert.ok((await f.call('catalog')).data.products.some(p=>p.id==='interno-877'&&p.category==='Tabacaria'));});
+test('D1: tabacaria só aparece no admin, importação única sem sobrescrever estoque',async()=>{const f=setup(),token=await login(f);const first=await f.call('admin-catalog',undefined,token);assert.equal(first.status,200);assert.ok(first.data.products.some(p=>p.id==='interno-877'&&p.category==='Tabacaria'&&p.stock===0&&!p.active));f.sql.exec("UPDATE products SET stock=4,price_cents=500 WHERE id='interno-877'");const again=await f.call('admin-catalog',undefined,token);assert.equal(again.data.products.find(p=>p.id==='interno-877').stock,4);assert.equal(again.data.products.find(p=>p.id==='interno-877').price_cents,500);assert.ok(!(await f.call('catalog')).data.products.some(p=>p.id==='interno-877'&&p.category==='Tabacaria'));});
 
 test('D1: vodka antiga Doses e categoria Vodka exigem gelo e energético; baixa correta de estoque',async()=>{const f=setup(),token=await login(f);f.sql.exec("UPDATE store_settings SET accepting_orders=1; INSERT INTO products(id,name,category,price_cents,stock,active,age_restricted) VALUES ('produto-013','Absolut com Red Bull','Doses',2500,5,1,1),('produto-014','Cîroc com Red Bull','Vodka',6000,5,1,1)");const req=(items,total)=>payload({items,expected_total_cents:total,cash_given_cents:10000});for(const [id,price] of [['produto-013',2500],['produto-014',6000]]){assert.equal((await f.call('create-order',req([{id,quantity:1}],price))).status,409);assert.equal((await f.call('create-order',req([{id,quantity:1,ice_id:'ice-1',energy_id:'energy-99'}],price))).status,409);assert.equal((await f.call('create-order',req([{id,quantity:1,ice_id:'ice-1',energy_id:'energy-1'}],price))).status,201);assert.equal(f.sql.prepare('SELECT stock FROM products WHERE id=?').get(id).stock,4);}assert.equal(f.sql.prepare("SELECT stock FROM drink_options WHERE id='ice-1'").get().stock,3);assert.equal(f.sql.prepare("SELECT stock FROM drink_options WHERE id='energy-1'").get().stock,3);const orders=(await f.call('admin-orders',undefined,token)).data.orders;assert.equal(orders.length,2);assert.ok(orders.every(o=>o.order_items[0].product_name.includes('Red Bull Original')));});
 
 test('D1: doses duplicadas não aparecem juntas; preserva estoque e ambos os registros no admin',async()=>{const f=setup(),token=await login(f);f.sql.exec("INSERT INTO products(id,name,category,price_cents,stock,active,age_restricted) VALUES ('produto-011','Beefeater com Red Bull','Gin',3000,4,1,1),('produto-064','Beefeater (dose)','Gin',3000,3,1,1)");let rows=(await f.call('catalog')).data.products;assert.ok(rows.some(p=>p.id==='produto-064'));assert.ok(!rows.some(p=>p.id==='produto-011'));f.sql.exec("UPDATE products SET active=0 WHERE id='produto-064'");rows=(await f.call('catalog')).data.products;assert.ok(rows.some(p=>p.id==='produto-011'));assert.ok(!rows.some(p=>p.id==='produto-064'));const admin=(await f.call('admin-catalog',undefined,token)).data.products;assert.equal(admin.find(p=>p.id==='produto-011').stock,4);assert.equal(admin.find(p=>p.id==='produto-064').stock,3);});
 
-test('D1: duplicados de Tabacaria são removidos, Tabaco bolado R$2 e Saquinho R$3 funcionam em pedidos',async()=>{const f=setup(),token=await login(f);f.sql.exec("UPDATE store_settings SET accepting_orders=1; INSERT INTO products(id,name,category,price_cents,stock,active,age_restricted) VALUES ('interno-803','Isqueiro BIC','Headshop',700,3,1,0),('interno-801','Carvão','Tabacaria',0,0,0,1),('interno-804','Piteira','Tabacaria',0,0,0,1)");const pub=(await f.call('catalog')).data.products;for(const dup of ['interno-800','interno-801','interno-803','interno-804','interno-805','interno-806','interno-807'])assert.ok(!pub.some(p=>p.id===dup),dup);assert.ok(pub.some(p=>p.id==='interno-870'&&p.category==='Tabacaria'&&p.stock===3));assert.ok(pub.some(p=>p.id==='interno-873'&&p.price_cents===100));assert.ok(pub.some(p=>p.id==='interno-867'&&p.price_cents===600));assert.ok(pub.some(p=>p.id==='interno-878'&&p.price_cents===200));assert.ok(pub.some(p=>p.id==='interno-885'&&p.price_cents===300));const order=await f.call('create-order',payload({items:[{id:'interno-864',quantity:1}],expected_total_cents:500,cash_given_cents:1000}));assert.equal(order.status,201,JSON.stringify(order.data));assert.equal(f.sql.prepare("SELECT stock FROM products WHERE id='interno-864'").get().stock,9);assert.equal((await f.call('admin-products',{id:'interno-885',stock:5,active:true},token,'PATCH')).status,200);});
+test('D1: duplicados de Tabacaria são removidos, preços internos preservados e pedidos públicos bloqueados',async()=>{const f=setup(),token=await login(f);f.sql.exec("UPDATE store_settings SET accepting_orders=1; INSERT INTO products(id,name,category,price_cents,stock,active,age_restricted) VALUES ('interno-803','Isqueiro BIC','Headshop',700,3,1,0),('interno-801','Carvão','Tabacaria',0,0,0,1),('interno-804','Piteira','Tabacaria',0,0,0,1)");const pub=(await f.call('admin-catalog',undefined,token)).data.products;for(const dup of ['interno-800','interno-801','interno-803','interno-804','interno-805','interno-806','interno-807'])assert.ok(!pub.some(p=>p.id===dup),dup);assert.ok(pub.some(p=>p.id==='interno-870'&&p.category==='Tabacaria'&&p.stock===3));assert.ok(pub.some(p=>p.id==='interno-873'&&p.price_cents===100));assert.ok(pub.some(p=>p.id==='interno-867'&&p.price_cents===600));assert.ok(pub.some(p=>p.id==='interno-878'&&p.price_cents===200));assert.ok(pub.some(p=>p.id==='interno-885'&&p.price_cents===300));const order=await f.call('create-order',payload({items:[{id:'interno-864',quantity:1}],expected_total_cents:500,cash_given_cents:1000}));assert.equal(order.status,409,JSON.stringify(order.data));assert.equal(f.sql.prepare("SELECT stock FROM products WHERE id='interno-864'").get().stock,10);assert.equal((await f.call('admin-products',{id:'interno-885',stock:5,active:true},token,'PATCH')).status,200);});
 
 test('D1: Dose Busca Brisa e Dose Malibu ficam em Gin e novos itens têm imagens locais',async()=>{const f=setup();f.sql.exec("INSERT INTO products(id,name,category,description,price_cents,stock,active,image_url,age_restricted) VALUES ('produto-077','Dose Busca Brisa','Bebidas','Dose Busca Brisa. Retirada no portão.',1500,5,1,'/imagens/foto-pendente.webp',1),('produto-078','Dose Malibu','Bebidas','Dose Malibu. Retirada no portão.',2000,5,1,'/imagens/foto-pendente.webp',1)");const pub=(await f.call('catalog')).data.products;const busca=pub.find(p=>p.id==='produto-077'),malibu=pub.find(p=>p.id==='produto-078'),kitkat=pub.find(p=>p.id==='produto-071'),pitu=pub.find(p=>p.id==='produto-079');assert.equal(busca.category,'Gin');assert.equal(busca.image_url,'/imagens/dose-busca-brisa.webp');assert.equal(busca.stock,5);assert.equal(malibu.category,'Gin');assert.equal(malibu.image_url,'/imagens/dose-malibu.webp');assert.equal(malibu.stock,5);assert.equal(kitkat.image_url,'/imagens/kitkat.webp');assert.equal(pitu.image_url,'/imagens/pitu-lata.webp');});
 
@@ -307,3 +307,62 @@ test('D1: Vibe incluso e ilimitado, sem reserva física; whisky e gelo continuam
 test('D1: Red Bull 250 ml avulso a R$12, só Original com três, saldo compartilhado e devolução única',async()=>{const f=setup(),token=await login(f);const data=(await f.call('catalog')).data;const rows=data.products.filter(p=>p.id.startsWith('redbull-'));assert.equal(rows.length,14);assert.deepEqual(rows.filter(p=>p.active&&p.stock>0).map(p=>[p.id,p.stock,p.price_cents]),[['redbull-1',3,1200]]);f.sql.exec("UPDATE store_settings SET accepting_orders=1; UPDATE drink_options SET stock=3 WHERE id='energy-1'");const dose={id:'produto-005',quantity:1,ice_id:'ice-1',energy_id:'energy-1'},can={id:'redbull-1',quantity:2};const buy=(items,total)=>f.call('create-order',payload({items,expected_total_cents:total,cash_given_cents:total}));assert.equal((await buy([{...can,quantity:3},dose],8100)).status,409);const order=await buy([can,dose],6900);assert.equal(order.status,201,JSON.stringify(order.data));assert.equal(f.sql.prepare("SELECT stock FROM drink_options WHERE id='energy-1'").get().stock,0);assert.equal(f.sql.prepare("SELECT stock FROM products WHERE id='redbull-1'").get().stock,1);assert.equal((await buy([{...can,quantity:1}],1200)).status,409);assert.equal((await f.call('cancel-order',{id:order.data.order.id,token:order.data.order.token})).status,200);assert.equal(f.sql.prepare("SELECT stock FROM drink_options WHERE id='energy-1'").get().stock,3);assert.equal(f.sql.prepare("SELECT stock FROM products WHERE id='redbull-1'").get().stock,3);assert.equal((await f.call('admin-stock',{id:'redbull-1',mode:'set',quantity:2},token)).status,200);assert.equal((await f.call('catalog')).data.products.find(p=>p.id==='redbull-1').stock,2);});
 
 test('D1: TV avisa sobre pedidos que saem antes dos anteriores, inclusive após entrega, e limpa quando fila normaliza',async()=>{const f=setup(),tv=()=>f.call('tv',undefined,undefined,'GET',{'X-TV-Code':f.env.TV_PASSCODE});const add=(status)=>{const id=crypto.randomUUID();f.sql.prepare("INSERT INTO orders(id,public_token,first_name,last_name,payment_method,total_cents,status) VALUES(?,?,?,?,?,?,?)").run(id,crypto.randomUUID(),'Teste','Local','cash',100,status);return id;};assert.equal((await tv()).data.out_of_sequence,false);add('delivered');const a=add('received'),b=add('preparing');assert.equal((await tv()).data.out_of_sequence,false);const fast=add('ready');let r=await tv();assert.equal(r.data.out_of_sequence,true);assert.equal(r.data.orders.length,3);f.sql.prepare("UPDATE orders SET status='delivered' WHERE id=?").run(fast);r=await tv();assert.equal(r.data.out_of_sequence,true);assert.equal(r.data.orders.length,2);for(const id of [a,b])f.sql.prepare("UPDATE orders SET status='ready' WHERE id=?").run(id);assert.equal((await tv()).data.out_of_sequence,false);add('received');assert.equal((await tv()).data.out_of_sequence,false);});
+
+test('Estoque • reserva, edição sem quantidade e conflito na contagem',async()=>{
+ const f=setup(),t=await login(f),id='produto-061';
+ f.sql.exec('UPDATE store_settings SET accepting_orders=1');
+ const patch=change=>f.call('admin-products',{id,...change},t,'PATCH');
+ const order=(await f.call('create-order',payload())).data.order;
+ assert.equal((await patch({description:'Água gelada'})).data.product.stock,9);
+ assert.equal((await patch({price_cents:550,stock_change:{before:10,after:12}})).status,409);
+ assert.equal((await f.call('admin-stock',{id,mode:'set',quantity:10,expected_stock:10},t)).status,409);
+ assert.equal(f.sql.prepare('SELECT price_cents FROM products WHERE id=?').get(id).price_cents,250);
+ assert.equal((await f.call('admin-cancel',{id:order.id,restore_stock:true},t)).status,200);
+ assert.equal(f.sql.prepare('SELECT stock FROM products WHERE id=?').get(id).stock,10);
+ assert.equal((await patch({stock_change:{before:10,after:12}})).data.product.stock,12);
+});
+test('Fila • mesmos 251 pedidos no admin e na TV. Operação Solo sincronizada entre sessões',async()=>{
+ const f=setup(),a=await login(f),b=await login(f);
+ const add=f.sql.prepare("INSERT INTO orders(id,public_token,first_name,last_name,payment_method,total_cents) VALUES(?,?,'Lia','Teste','cash',250)");
+ for(let n=0;n<251;n++)add.run(crypto.randomUUID(),crypto.randomUUID());
+ const rows=(await f.call('admin-orders',undefined,a)).data.orders;
+ const tv=(await f.call('tv',undefined,null,'GET',{'X-TV-Code':f.env.TV_PASSCODE})).data.orders;
+ assert.equal(rows.length,251);assert.deepEqual(rows.map(o=>o.id),tv.map(o=>o.id));
+ const start=(t,i)=>f.call('admin-order-action',{id:rows[i].id,action:'status',value:'preparing'},t);
+ assert.equal((await f.call('admin-solo',{enabled:true},a,'PATCH')).status,200);
+ assert.equal((await f.call('admin-orders',undefined,b)).data.solo,true);
+ assert.equal((await start(a,0)).status,200);assert.equal((await start(b,1)).status,409);
+ assert.equal((await f.call('admin-solo',{enabled:false},a,'PATCH')).status,200);
+ assert.equal((await start(b,1)).status,200);
+});
+test('Caixa • 501 vendas, virada, CSV integral, fechamento com conferência e sem repetição',async()=>{
+ const f=setup(),t=await login(f);
+ const ms=Date.now()-2*86400000;
+ const day=new Date(ms).toISOString().slice(0,10);
+ const at=new Date(Date.parse(day+'T22:15:00-03:00')).toISOString();
+ const add=f.sql.prepare("INSERT INTO orders(id,public_token,first_name,last_name,payment_method,total_cents,status,payment_status,paid_at) VALUES(?,?,'Lia','Teste','card',250,'delivered','paid',?)");
+ for(let n=0;n<501;n++)add.run(crypto.randomUUID(),crypto.randomUUID(),at);
+ const report=async()=> (await f.call('admin-cash&day='+day,undefined,t)).data;
+ const today=await f.call('admin-cash',undefined,t);
+ assert.ok(today.data.open_days.includes(day));assert.equal(today.data.paid_count,0);
+ const r=await report();
+ assert.equal(r.transactions.length,501);assert.equal(r.total_cents,125250);assert.equal(r.truncated,false);
+ const close=snapshot=>f.call('admin-cash-archive',{day,kind:'closed',confirmation:'FECHAR',snapshot},t);
+ assert.equal((await close({...r.snapshot,count:500})).status,409);
+ const closed=await close(r.snapshot);
+ assert.equal(closed.status,200);assert.equal(closed.data.count,501);
+ assert.equal((await close(r.snapshot)).status,409);assert.equal((await report()).paid_count,0);
+ const csv=(await f.call('admin-cash-report',{id:closed.data.batch_id},t)).data;
+ assert.equal(csv.transactions.length,501);assert.equal(csv.day,day);
+});
+test('Catálogo • cache de preparação preserva preço e estoque em tempo real',async()=>{
+ const f=setup();await f.call('catalog');
+ let count=0;const original=f.env.DB.prepare;
+ f.env.DB.prepare=q=>{count++;return original(q)};
+ f.sql.exec("UPDATE products SET stock=19,price_cents=499 WHERE id='produto-061'");
+ const r=(await f.call('catalog')).data;
+ const p=r.products.find(p=>p.id==='produto-061');
+ assert.equal(p.stock,19);assert.equal(p.price_cents,499);
+ assert.ok(count<12,'consultas após a primeira leitura: '+count);
+ assert.deepEqual(r.payment_methods,['cash','card']);
+});
